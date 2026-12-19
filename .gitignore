@@ -53,3 +53,8 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Other
+src/*.mk
+src/bin/*
+src/obj/*
