@@ -12,4 +12,6 @@ typedef struct {
 
 ARRAY_DEFINE(playlist, playlist_ar);
 
+playlist_ar load_playlists(void);
+
 #endif // PLAYLIST_H_INCLUDED

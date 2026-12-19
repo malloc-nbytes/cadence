@@ -2,6 +2,7 @@
 #include "term.h"
 #include "input.h"
 #include "commands.h"
+#include "paths.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,8 @@ init(void)
         term_fullscrn();
         hide_cursor();
         enable_bracketed_paste();
+
+        init_playlists_dir();
 
         return 1;
 }

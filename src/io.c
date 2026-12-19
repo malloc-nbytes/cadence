@@ -57,12 +57,48 @@ write_file(const char *fp,
 int
 is_dir(const char *path)
 {
-        struct stat path_stat;
+        struct stat st;
 
-        if (lstat(path, &path_stat) != 0)
+        if (!path || !*path) {
+                errno = EINVAL;
+                return 0;
+        }
+
+        return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+int
+create_dir(const char *path)
+{
+        struct stat st;
+        char *buf;
+
+        if (!path || !*path) {
+                errno = EINVAL;
+                return 0;
+        }
+
+        buf = strdup(path);
+        if (!buf)
                 return 0;
 
-        return S_ISDIR(path_stat.st_mode);
+        for (char *p = buf; *p; ++p) {
+                if (*p == '/' || (p[1] && p[1] != '/'))
+                        continue;
+
+                /* Temporarily terminate the path after each component. */
+                char next = p[1];
+                p[1] = '\0';
+                if (mkdir(buf, 0777) != 0 &&
+                    (errno != EEXIST || stat(buf, &st) != 0 || !S_ISDIR(st.st_mode))) {
+                        free(buf);
+                        return 0;
+                }
+                p[1] = next;
+        }
+
+        free(buf);
+        return 1;
 }
 
 char *
@@ -91,7 +127,7 @@ load_file(const char *path)
 }
 
 cstr_ar
-lsdir(const char *dir)
+lsdir(const char *dir, int report_fullpath)
 {
         DIR           *dp;
         struct dirent *entry;
@@ -100,8 +136,11 @@ lsdir(const char *dir)
         if (!(dp = opendir(dir)))
                 return files;
 
-        while ((entry = readdir(dp)))
+        while ((entry = readdir(dp))) {
+                if (report_fullpath)
+                        array_append(files, get_realpath(entry->d_name));
                 array_append(files, strdup(entry->d_name));
+        }
 
         closedir(dp);
         return files;

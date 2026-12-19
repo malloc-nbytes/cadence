@@ -6,7 +6,9 @@
 
 #include <stdint.h>
 
-typedef track_id uint64_t;
+typedef uint64_t track_id;
+
+ARRAY_DEFINE(track_id, track_id_ar);
 
 typedef struct {
         track_id id;
