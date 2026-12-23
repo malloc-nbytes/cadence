@@ -7,11 +7,9 @@
 
 typedef struct {
         str name;
-        track_id_ar songs;
+        trackp_ar tracks; // borrowed
 } playlist;
 
 ARRAY_DEFINE(playlist, playlist_ar);
-
-playlist_ar load_playlists(void);
 
 #endif // PLAYLIST_H_INCLUDED

@@ -36,6 +36,12 @@ $(OBJDIR)/%.o: $(SRCDIR)/%.c | $(OBJDIR)
 $(BINDIR)/$(TARGET): $(OBJECTS) | $(BINDIR)
 	$(CC) $(OBJECTS) $(LDFLAGS) -o $@
 
+.PHONY: test
+test: | $(BINDIR)
+	$(CC) $(CFLAGS) -UNDEBUG ../tests/playlist.c playlist.c arena.c io.c paths.c str.c $(LDFLAGS) -o $(BINDIR)/test-playlist
+	@dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; \
+		CADENCE_TEST_HOME="$$dir" timeout 10 ./$(BINDIR)/test-playlist
+
 .PHONY: debug
 debug: CFLAGS := $(filter-out -O2,$(CFLAGS)) $(DEBUG_FLAGS)
 debug: all

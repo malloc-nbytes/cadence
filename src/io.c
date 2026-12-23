@@ -132,16 +132,37 @@ lsdir(const char *dir, int report_fullpath)
         DIR           *dp;
         struct dirent *entry;
         cstr_ar        files = array_empty();
+        char          *base = NULL;
+        char          *path;
+        size_t         size;
 
-        if (!(dp = opendir(dir)))
+        if (!dir || !(dp = opendir(dir)))
                 return files;
 
-        while ((entry = readdir(dp))) {
-                if (report_fullpath)
-                        array_append(files, get_realpath(entry->d_name));
-                array_append(files, strdup(entry->d_name));
+        if (report_fullpath && !(base = realpath(dir, NULL))) {
+                closedir(dp);
+                return files;
         }
 
+        while ((entry = readdir(dp))) {
+                if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+                        continue;
+
+                if (base) {
+                        size = strlen(base) + strlen(entry->d_name) + 2;
+                        path = malloc(size);
+                        if (path)
+                                snprintf(path, size, "%s%s%s", base,
+                                         !strcmp(base, "/") ? "" : "/", entry->d_name);
+                } else {
+                        path = strdup(entry->d_name);
+                }
+                if (!path)
+                        break;
+                array_append(files, path);
+        }
+
+        free(base);
         closedir(dp);
         return files;
 }

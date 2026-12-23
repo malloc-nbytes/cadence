@@ -9,10 +9,10 @@
 static void
 try_resize(str *s)
 {
-        if (s->len >= s->cap) {
+        if (s->len + 1 >= s->cap) {
                 s->cap = s->cap ? s->cap*2 : 2;
                 s->chars = (char *)realloc(s->chars, s->cap);
-                memset(s->chars + s->len+1, 0, s->cap - s->len);
+                memset(s->chars + s->len, 0, s->cap - s->len);
         }
 }
 
@@ -47,6 +47,7 @@ str_append(str *s, char c)
 {
         try_resize(s);
         s->chars[s->len++] = c;
+        s->chars[s->len] = '\0';
 }
 
 void

@@ -3,6 +3,7 @@
 #include "input.h"
 #include "commands.h"
 #include "paths.h"
+#include "library.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,7 +44,12 @@ main(void)
                 return 1;
         atexit(cleanup);
 
-        (void)input_in_minibuffer("> ", get_commands(COMMANDS_CONTEXT_MAIN_MENU));
+        library lib = {0};
+        init_library(&lib);
+
+        anykey();
+
+        library_destroy(&lib);
 
         return 0;
 }
