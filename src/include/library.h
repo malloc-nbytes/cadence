@@ -2,8 +2,31 @@
 #define LIBRARY_H_INCLUDED
 
 #include "arena.h"
-#include "track.h"
-#include "playlist.h"
+#include "array.h"
+#include "str.h"
+
+typedef uint64_t track_id;
+
+ARRAY_DEFINE(track_id, track_id_ar);
+
+typedef struct {
+        track_id id;
+        str path;
+        str title;
+        str artist;
+        str genre;
+        uint64_t duration_ms;
+} track;
+
+ARRAY_DEFINE(track, track_ar);
+ARRAY_DEFINE(track *, trackp_ar);
+
+typedef struct {
+        str name;
+        trackp_ar tracks; // borrowed
+} playlist;
+
+ARRAY_DEFINE(playlist, playlist_ar);
 
 typedef struct {
         arena track_arena;
