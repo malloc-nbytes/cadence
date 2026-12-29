@@ -41,6 +41,10 @@
                         --(ctx).current.playlist.i; \
         } while (0)
 
+#define VOLUME_DEFAULT 50
+#define VOLUME_STEP    10
+#define VOLUME_MAX     100
+
 #define PANE_PLAYLISTS  1
 #define PANE_TRACKS     2
 #define PANE_VISUALIZER 3
@@ -91,6 +95,7 @@ struct player_context {
         } current;
         histent_ar history;
         playback audio;
+        int volume;
         visualizer vis;
 };
 
@@ -173,6 +178,28 @@ scroll_offset(size_t offset,
 }
 
 static int
+set_volume(player_context *ctx,
+          int              volume)
+{
+        ma_result result;
+
+        if (volume < 0)
+                volume = 0;
+        else if (volume > VOLUME_MAX)
+                volume = VOLUME_MAX;
+
+        result = ma_engine_set_volume(&ctx->audio.engine,
+                                      (float)volume / (float)VOLUME_MAX);
+
+        if (result != MA_SUCCESS)
+                return 0;
+
+        ctx->volume = volume;
+
+        return 1;
+}
+
+static int
 play_track(player_context *ctx,
            const track    *trak)
 {
@@ -181,6 +208,7 @@ play_track(player_context *ctx,
         if (ctx->audio.current) {
                 ma_sound_uninit(&ctx->audio.sound);
                 ctx->audio.current = NULL;
+                ctx->audio.duration = 0.f;
         }
 
         result = ma_sound_init_from_file(&ctx->audio.engine,
@@ -200,6 +228,10 @@ play_track(player_context *ctx,
         }
 
         ctx->audio.current = trak;
+        ctx->audio.duration = track_duration(&ctx->audio);
+
+        if (ctx->audio.duration <= 0.f)
+                ctx->audio.duration = (float)trak->duration_ms / 1000.f;
 
         return 1;
 }
@@ -676,13 +708,61 @@ draw_history(const player_context *ctx)
 }
 
 static void
+format_time(char     *buf,
+            size_t    cap,
+            unsigned  seconds)
+{
+        unsigned h, m, s;
+
+        h = seconds/3600;
+        m = seconds/60%60;
+        s = seconds%60;
+
+        if (h)
+                snprintf(buf, cap, "%u:%02u:%02u", h, m, s);
+        else
+                snprintf(buf, cap, "%02u:%02u", m, s);
+}
+
+static void
+format_volume(char   *buf,
+              size_t  cap,
+              int     volume)
+{
+        char bar[11];
+        int filled;
+
+        filled = volume/VOLUME_STEP;
+
+        for (int i = 0; i < 10; ++i)
+                bar[i] = i < filled ? '#' : '-';
+
+        bar[10] = 0;
+
+        snprintf(buf, cap, "[%s] %d%%", bar, volume);
+}
+
+static void
 draw_info(const player_context *ctx)
 {
         vec4 v;
         const track *t;
-        static const char *const labels[] = {"Title: ", "Artist: ", "Genre: ", "Path: ", "ID: "};
-        const char *values[5];
+        static const char *const labels[] = {
+                "Title: ",
+                "Artist: ",
+                "Genre: ",
+                "Time: ",
+                "Vol: ",
+                "Path: ",
+                "ID: ",
+        };
+        const char *values[sizeof(labels)/sizeof(labels[0])];
         char id[32];
+        char elapsed[32];
+        char remaining[32];
+        char duration[80];
+        char volume[32];
+        float pos, len;
 
         if (!(ctx->state & STATE_TRACK_INFO_OPEN))
                 return;
@@ -692,22 +772,53 @@ draw_info(const player_context *ctx)
 
         assert(t);
 
-        if (v.x1 <= v.x0)
+        if (v.x1 <= v.x0 || v.y1 <= v.y0)
                 return;
+
+        pos = track_position(&ctx->audio);
+        len = ctx->audio.duration;
+
+        if (len > 0.f) {
+                pos = fminf(fmaxf(pos, 0.f), len);
+
+                if (ctx->audio.current && ma_sound_at_end(&ctx->audio.sound))
+                        pos = len;
+
+                format_time(elapsed, sizeof(elapsed), (unsigned)pos);
+                format_time(remaining, sizeof(remaining), (unsigned)ceilf(len-pos));
+
+                snprintf(duration, sizeof(duration), "%s / -%s", elapsed, remaining);
+        } else {
+                format_time(elapsed, sizeof(elapsed), (unsigned)fmaxf(pos, 0.f));
+                snprintf(duration, sizeof(duration), "%s / --:--", elapsed);
+        }
+
+        format_volume(volume, sizeof(volume), ctx->volume);
         snprintf(id, sizeof(id), "%lld", (long long)t->id);
+
         values[0] = t->title.len ? t->title.chars : "<unknown>";
         values[1] = t->artist.len ? t->artist.chars : "<unknown>";
         values[2] = t->genre.len ? t->genre.chars : "<unknown>";
-        values[3] = t->path.len ? t->path.chars : "<unknown>";
-        values[4] = id;
+        values[3] = duration;
+        values[4] = volume;
+        values[5] = t->path.len ? t->path.chars : "<unknown>";
+        values[6] = id;
 
         for (size_t i = 0; i < sizeof(labels)/sizeof(labels[0]) && v.y0+i < v.y1; ++i) {
-                size_t remaining;
+                size_t space;
 
                 gotoxy(v.x0, v.y0+i);
-                remaining = draw_text(labels[i], v.x1-v.x0);
-                remaining = draw_text(values[i], remaining);
-                printf("%*s", (int)remaining, "");
+                /* space = draw_text(labels[i], v.x1-v.x0); */
+                /* space = draw_text(values[i], space); */
+                space = v.x1-v.x0;
+
+                if (!((i == 3 || i == 4) &&
+                      strlen(labels[i])+strlen(values[i]) > space))
+                        space = draw_text(labels[i], space);
+
+                space = draw_text(values[i], space);
+
+                printf("%*s", (int)space, "");
         }
 }
 
@@ -809,6 +920,10 @@ player_input(player_context *ctx)
                         pane_right(ctx);
                 else if (ch == 'h')
                         pane_left(ctx);
+                else if (ch == '-')
+                        set_volume(ctx, ctx->volume-VOLUME_STEP);
+                else if (ch == '+' || ch == '=')
+                        set_volume(ctx, ctx->volume+VOLUME_STEP);
         } break;
         case INPUT_TYPE_CTRL: {
                 if (ch == CTRL_N)
@@ -845,10 +960,18 @@ player_create(library *lib)
         config.channels = 2;
         config.onProcess = capture_level;
         config.pProcessUserData = &ctx->vis;
+
         if (ma_engine_init(&config, &ctx->audio.engine) != MA_SUCCESS) {
                 free(ctx);
                 return NULL;
         }
+
+        if (!set_volume(ctx, VOLUME_DEFAULT)) {
+                ma_engine_uninit(&ctx->audio.engine);
+                free(ctx);
+                return NULL;
+        }
+
         return ctx;
 }
 
