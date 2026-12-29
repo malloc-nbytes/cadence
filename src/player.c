@@ -33,8 +33,8 @@
                         --(ctx).playlist.i; \
         } while (0)
 
-#define WINDOW_SELECTED_PLAYLIST 1
-#define WINDOW_SELECTED_TRACKS   2
+#define PANE_PLAYLISTS 1
+#define PANE_TRACKS    2
 
 typedef enum {
         STATE_NONE              = 1 << 0,
@@ -47,7 +47,7 @@ typedef enum {
 typedef struct {
         library *lib;
         player_state state;
-        uint32_t selected_window;
+        uint32_t pane;
         struct {
                 size_t i;
                 playlist *current;
@@ -72,14 +72,14 @@ pane_dims(const player_context *ctx,
 
         if ((ctx->state & STATE_NONE) || !ctx->state)
                 return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
-        if (selected_window == WINDOW_SELECTED_PLAYLIST) {
+        if (selected_window == PANE_PLAYLISTS) {
                 if (!(ctx->state & STATE_TRACKS_OPEN))
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
                 else if (ctx->state & STATE_TRACKS_OPEN)
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = (w-2)/2, .y1 = h-1, };
                 assert(!"unhandled state");
         }
-        if (selected_window == WINDOW_SELECTED_TRACKS) {
+        if (selected_window == PANE_TRACKS) {
                 if (!(ctx->state & STATE_PLAYLIST_OPEN))
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
                 else if (ctx->state & STATE_PLAYLIST_OPEN)
@@ -170,7 +170,7 @@ draw_tracks(const player_context *ctx)
 
         assert(ctx->playlist.current);
 
-        v = pane_dims(ctx, WINDOW_SELECTED_TRACKS);
+        v = pane_dims(ctx, PANE_TRACKS);
         pl = ctx->playlist.current;
         n = pl->tracks.len;
 
@@ -204,13 +204,14 @@ draw_playlists(const player_context *ctx)
         if (!(ctx->state & STATE_PLAYLIST_OPEN))
                 return;
 
+        (void)h;
         w = g_config.term.w;
         h = g_config.term.h;
         draw_end = ctx->state & STATE_TRACKS_OPEN ? w/2 : w;
         playlists = &ctx->lib->playlists;
-        v = pane_dims(ctx, WINDOW_SELECTED_PLAYLIST);
+        v = pane_dims(ctx, PANE_PLAYLISTS);
 
-        gotoxy(v.x0, v.y0);
+        // gotoxy(v.x0, v.y0);
 
         for (size_t i = 0; i < playlists->len; ++i) {
                 const str *name;
@@ -218,6 +219,8 @@ draw_playlists(const player_context *ctx)
 
                 name = &playlists->data[i].name;
                 n = name->len;
+
+                gotoxy(v.x0, v.y0+i);
 
                 if (i == ctx->playlist.i)
                         printf(INVERT);
@@ -229,8 +232,6 @@ draw_playlists(const player_context *ctx)
 
                 if (i == ctx->playlist.i)
                         printf(RESET);
-
-                gotoxy(v.x0, v.y0+i+1);
         }
 
         FLUSH;
@@ -239,29 +240,29 @@ draw_playlists(const player_context *ctx)
 static void
 down(player_context *ctx)
 {
-        if (ctx->selected_window == WINDOW_SELECTED_PLAYLIST)
+        if (ctx->pane == PANE_PLAYLISTS)
                 INCREMENT_PLAYLIST_INDEX(*ctx);
-        else if (ctx->selected_window == WINDOW_SELECTED_TRACKS)
+        else if (ctx->pane == PANE_TRACKS)
                 INCREMENT_TRACK_INDEX(*ctx);
 }
 
 static void
 up(player_context *ctx)
 {
-        if (ctx->selected_window == WINDOW_SELECTED_PLAYLIST)
+        if (ctx->pane == PANE_PLAYLISTS)
                 DECREMENT_PLAYLIST_INDEX(*ctx);
-        else if (ctx->selected_window == WINDOW_SELECTED_TRACKS)
+        else if (ctx->pane == PANE_TRACKS)
                 DECREMENT_TRACK_INDEX(*ctx);
 }
 
 static void
 choose(player_context *ctx)
 {
-        if (ctx->selected_window == WINDOW_SELECTED_PLAYLIST) {
+        if (ctx->pane == PANE_PLAYLISTS) {
                 ctx->state |= STATE_TRACKS_OPEN;
-                ctx->selected_window = WINDOW_SELECTED_TRACKS;
+                ctx->pane = PANE_TRACKS;
                 ctx->playlist.current = &ctx->lib->playlists.data[ctx->playlist.i];
-        } else if (ctx->selected_window == WINDOW_SELECTED_TRACKS) {
+        } else if (ctx->pane == PANE_TRACKS) {
                 assert(!"unimplemented");
         }
 }
@@ -269,12 +270,14 @@ choose(player_context *ctx)
 static void
 pane_right(player_context *ctx)
 {
+        (void)ctx;
         assert(!"unimplemented");
 }
 
 static void
 pane_left(player_context *ctx)
 {
+        (void)ctx;
         assert(!"unimplemented");
 }
 
@@ -317,7 +320,7 @@ run_player(library *lib)
         player_context ctx = (player_context) {
                 .lib = lib,
                 .state = STATE_PLAYLIST_OPEN,
-                .selected_window = WINDOW_SELECTED_PLAYLIST,
+                .pane = PANE_PLAYLISTS,
                 .playlist = {
                         .i = 0,
                         .current = NULL,
