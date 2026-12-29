@@ -4,6 +4,7 @@
 #include "commands.h"
 #include "paths.h"
 #include "library.h"
+#include "player.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,8 @@ main(void)
         library lib = {0};
         init_library(&lib);
 
-        anykey();
+        run_player(&lib);
+        getchar();
 
         library_destroy(&lib);
 

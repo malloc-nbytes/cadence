@@ -294,4 +294,3 @@ disable_bracketed_paste(void)
         printf("\033[?2004l");
         fflush(stdout);
 }
-

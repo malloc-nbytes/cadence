@@ -87,7 +87,7 @@ input_in_minibuffer(const char     *prompt,
 
                 // Begin user input drawing
                 gotoxy(prompt_n + cx, g_config.term.h);
-                fflush(stdout);
+                FLUSH;
                 char ch;
                 switch (get_input(&ch)) {
                 case INPUT_TYPE_NORMAL: {

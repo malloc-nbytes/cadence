@@ -4,6 +4,8 @@
 #include <termios.h>
 #include <signal.h>
 
+#define FLUSH fflush(stdout)
+
 // Different control keys
 #define CTRL_A 1
 #define CTRL_B 2
