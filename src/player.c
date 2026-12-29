@@ -46,7 +46,7 @@ typedef enum {
         STATE_PLAYLIST_OPEN     = 1 << 1,
         STATE_TRACKS_OPEN       = 1 << 2,
         STATE_TRACK_INFO_OPEN   = 1 << 3,
-        STATE_OPTION_PANEL_OPEN = 1 << 4,
+        STATE_VISUALIZER_OPEN = 1 << 4,
 } player_state;
 
 typedef struct {
@@ -142,7 +142,7 @@ draw_borders(const player_context *ctx)
         int playlist_;
         int tracks;
         int track_info;
-        int option_panel;
+        int visualizer;
 
         w = g_config.term.w;
         h = g_config.term.h;
@@ -151,14 +151,14 @@ draw_borders(const player_context *ctx)
         playlist_ = ctx->state & STATE_PLAYLIST_OPEN;
         tracks = ctx->state & STATE_TRACKS_OPEN;
         track_info = ctx->state & STATE_TRACK_INFO_OPEN;
-        option_panel = ctx->state & STATE_OPTION_PANEL_OPEN;
+        visualizer = ctx->state & STATE_VISUALIZER_OPEN;
 
-        if (none || (playlist_ && !tracks && !track_info && !option_panel)) {
-                gotoxy(0, 0); putchar('+');
-                gotoxy(0, h); putchar('+');
-                gotoxy(w, 0); putchar('+');
-                gotoxy(w, h); putchar('+');
+        gotoxy(0, 0); putchar('+');
+        gotoxy(0, h); putchar('+');
+        gotoxy(w, 0); putchar('+');
+        gotoxy(w, h); putchar('+');
 
+        if (none || (playlist_ && !tracks && !track_info && !visualizer)) {
                 gotoxy(1, 0);
                 for (size_t i = 0; i < w-2; ++i)
                         putchar('-');
@@ -169,15 +169,10 @@ draw_borders(const player_context *ctx)
                 for (size_t i = 1; i < h; ++i) {
                         gotoxy(0, i);
                         putchar('|');
-                        gotoxy(g_config.term.w-1, i);
+                        gotoxy(w-1, i);
                         putchar('|');
                 }
-        } else if (playlist_ && tracks) {
-                gotoxy(0, 0); putchar('+');
-                gotoxy(0, h); putchar('+');
-                gotoxy(w, 0); putchar('+');
-                gotoxy(w, h); putchar('+');
-
+        } else if (playlist_ && tracks && !track_info && !visualizer) {
                 gotoxy(1, 0);
                 for (size_t i = 0; i < w-2; ++i) {
                         if (i == (w-2)/2)
@@ -194,8 +189,59 @@ draw_borders(const player_context *ctx)
                 }
 
                 for (size_t i = 1; i < h; ++i) {
+                        gotoxy(0, i);
+                        putchar('|');
+                        gotoxy(w-1, i);
+                        putchar('|');
+                }
+
+                for (size_t i = 1; i < h; ++i) {
                         gotoxy(w/2, i);
                         putchar('|');
+                }
+        } else if (playlist_ && tracks && track_info && visualizer) {
+                gotoxy(1, 0);
+                for (size_t i = 0; i < w-2; ++i) {
+                        if (i == (w-2)/2)
+                                putchar('+');
+                        else
+                                putchar('-');
+                }
+                gotoxy(1, h);
+                for (size_t i = 0; i < w-2; ++i) {
+                        if (i == (w-2)/2)
+                                putchar('+');
+                        else
+                                putchar('-');
+                }
+
+                for (size_t i = 1; i < h; ++i) {
+                        gotoxy(0, i);
+                        if (i == h/2)
+                                putchar('+');
+                        else
+                                putchar('|');
+                        gotoxy(w-1, i);
+                        if (i == h/2)
+                                putchar('+');
+                        else
+                                putchar('|');
+                }
+
+                for (size_t i = 1; i < h; ++i) {
+                        gotoxy(w/2, i);
+                        if (i == h/2)
+                                putchar('+');
+                        else
+                                putchar('|');
+                }
+
+                gotoxy(1, h/2);
+                for (size_t i = 0; i < w-2; ++i) {
+                        if (i == (w-2)/2)
+                                putchar('+');
+                        else
+                                putchar('-');
                 }
         }
 
@@ -382,6 +428,9 @@ choose(player_context *ctx)
 
                 ctx->current.track.id = trak->id;
 
+                ctx->state |= STATE_TRACK_INFO_OPEN;
+                ctx->state |= STATE_VISUALIZER_OPEN;
+
                 if (!play_track(ctx, trak))
                         return; // TODO: error here
         }
@@ -433,6 +482,10 @@ process_input(player_context *ctx)
                         down(ctx);
                 else if (ch == CTRL_P)
                         up(ctx);
+                else if (ch == CTRL_F)
+                        pane_right(ctx);
+                else if (ch == CTRL_B)
+                        pane_left(ctx);
         } break;
         default:
                 break;
