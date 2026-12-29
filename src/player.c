@@ -53,6 +53,14 @@ typedef enum {
 } player_state;
 
 typedef struct {
+        track *track;
+        playlist *pl;
+        size_t pidx;
+} histent;
+
+ARRAY_DEFINE(histent, histent_ar);
+
+typedef struct {
         library *lib;
         player_state state;
         pane_t pane;
@@ -66,6 +74,7 @@ typedef struct {
                         track *actual;
                 } track;
         } current;
+        histent_ar history;
         playback audio;
 } player_context;
 
@@ -270,8 +279,6 @@ draw_borders(const player_context *ctx)
                                 putchar('|');
                 }
         }
-
-        FLUSH;
 }
 
 static void
@@ -301,11 +308,17 @@ clear_pane(const player_context *ctx,
                         for (size_t j = v.x0; j < v.x1; ++j)
                                 putchar(' ');
                 }
+        } else if (pane == PANE_HISTORY) {
+                if (!(ctx->state & STATE_TRACK_INFO_OPEN))
+                        return;
+                for (size_t i = v.y0; i < v.y1; ++i) {
+                        gotoxy(v.x0, i);
+                        for (size_t j = v.x0; j < v.x1; ++j)
+                                putchar(' ');
+                }
         } else {
                 assert(!"unknown pane");
         }
-
-        FLUSH;
 }
 
 static void
@@ -370,14 +383,12 @@ draw_tracks(const player_context *ctx)
 
         if (ctx->pane != PANE_TRACKS)
                 printf(RESET);
-
-        FLUSH;
 }
 
 static void
 draw_playlists(const player_context *ctx)
 {
-        size_t w, h;
+        size_t w;
         size_t draw_end;
         const playlist_ar *playlists;
         vec4 v;
@@ -385,9 +396,7 @@ draw_playlists(const player_context *ctx)
         if (!(ctx->state & STATE_PLAYLIST_OPEN))
                 return;
 
-        (void)h;
         w = g_config.term.w;
-        h = g_config.term.h;
         draw_end = ctx->state & STATE_TRACKS_OPEN ? w/2 : w;
         playlists = &ctx->lib->playlists;
         v = pane_dims(ctx, PANE_PLAYLISTS);
@@ -421,8 +430,6 @@ draw_playlists(const player_context *ctx)
 
         if (ctx->pane != PANE_PLAYLISTS)
                 printf(RESET);
-
-        FLUSH;
 }
 
 static void
@@ -430,17 +437,35 @@ draw_visualizer(const player_context *ctx)
 {
         (void)ctx;
         assert(!"unimplemented");
-
-        FLUSH;
 }
 
 static void
 draw_history(const player_context *ctx)
 {
-        (void)ctx;
-        assert(!"unimplemented");
+        vec4 v;
+        size_t n;
 
-        FLUSH;
+        v = pane_dims(ctx, PANE_HISTORY);
+        n = ctx->history.len;
+
+        clear_pane(ctx, PANE_HISTORY);
+
+        for (size_t i = 0; i < n; ++i) {
+                const track *t;
+
+                t = ctx->history.data[i].track;
+
+                gotoxy(v.x0, v.y0+i);
+
+                if (i == n-1) printf(INVERT);
+
+                printf("> %s", t->title.chars);
+
+                if (i == n-1) {
+                        printf(RESET);
+                        draw_spinner();
+                }
+        }
 }
 
 static void
@@ -477,13 +502,11 @@ draw_info(const player_context *ctx)
         printf("Artist: %s", artist); gotoxy(v.x0, v.y0+2);
         printf("Genre: %s", genre);   gotoxy(v.x0, v.y0+3);
         if (v.x0 + t->path.len > v.x1)
-                printf("Path: %.*s...", (int)v.x1-v.x0 - PATH_TXT_PADDING - ELLIPSIS_PADDING - 1, path);
+                printf("Path: %.*s...", (int)(v.x1-v.x0 - PATH_TXT_PADDING - ELLIPSIS_PADDING - 1), path);
         else
                 printf("Path: %s", path);
         gotoxy(v.x0, v.y0+4);
-        printf("ID: %d", id);
-
-        FLUSH;
+        printf("ID: %d", (int)id);
 }
 
 static void
@@ -529,6 +552,12 @@ choose(player_context *ctx)
                 ctx->current.track.actual = trak;
 
                 ctx->state |= STATE_TRACK_INFO_OPEN;
+
+                array_append(ctx->history, ((histent) {
+                        .track = trak,
+                        .pl = ctx->current.playlist.actual,
+                        .pidx = ctx->current.playlist.i,
+                }));
 
                 if (!play_track(ctx, trak))
                         return; // TODO: error here
@@ -610,6 +639,7 @@ run_player(library *lib)
                                 .actual = NULL,
                         },
                 },
+                .history = array_empty(),
                 .audio = (playback) {
                         .engine = (ma_engine) {},
                         .sound = (ma_sound) {},
@@ -630,8 +660,10 @@ run_player(library *lib)
                 draw_playlists(&ctx);
                 draw_tracks(&ctx);
                 //draw_visualizer(&ctx);
-                //draw_history(&ctx);
+                draw_history(&ctx);
                 draw_info(&ctx);
+
+                FLUSH;
 
                 if (poll(&pfd, 1, 16) > 0 && (pfd.revents && POLLIN)) {
                         if (!process_input(&ctx))
