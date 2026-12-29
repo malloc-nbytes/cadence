@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "miniaudio.h"
 #include "player.h"
 #include "term.h"
@@ -13,6 +14,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #define INCREMENT_TRACK_INDEX(ctx) \
         do { \
@@ -74,6 +76,10 @@ struct player_context {
         player_state state;
         pane_t pane;
         struct {
+                size_t playlists;
+                size_t tracks;
+        } scroll;
+        struct {
                 struct {
                         size_t i;
                         playlist *actual;
@@ -99,28 +105,32 @@ static vec4
 pane_dims(const player_context *ctx,
           pane_t                pane)
 {
-        size_t w, h;
+        size_t w, h, bottom;
 
         w = g_config.term.w;
         h = g_config.term.h;
+        /* h is the bottom border's row, not the terminal row count. */
+        bottom = ctx->state & STATE_TRACK_INFO_OPEN ? h/2 : h;
 
         if ((ctx->state & STATE_NONE) || !ctx->state)
                 return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
 
         if (pane == PANE_PLAYLISTS) {
-                if (!(ctx->state & STATE_TRACKS_OPEN))
-                        return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
-                else if (ctx->state & STATE_TRACKS_OPEN)
-                        return (vec4) { .x0 = 2, .y0 = 1, .x1 = (w-2)/2, .y1 = h-1, };
-                assert(!"unhandled state");
+                return (vec4) {
+                        .x0 = 2,
+                        .y0 = 1,
+                        .x1 = ctx->state & STATE_TRACKS_OPEN ? (w-2)/2 : w-2,
+                        .y1 = bottom,
+                };
         }
 
         if (pane == PANE_TRACKS) {
-                if (!(ctx->state & STATE_PLAYLIST_OPEN))
-                        return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
-                else if (ctx->state & STATE_PLAYLIST_OPEN)
-                        return (vec4) { .x0 = w/2 + 2, .y0 = 1, .x1 = w-2, .y1 = h-1 };
-                assert(!"unhandled state");
+                return (vec4) {
+                        .x0 = ctx->state & STATE_PLAYLIST_OPEN ? w/2 + 2 : 2,
+                        .y0 = 1,
+                        .x1 = w-2,
+                        .y1 = bottom,
+                };
         }
 
         if (pane == PANE_VISUALIZER) {
@@ -130,15 +140,36 @@ pane_dims(const player_context *ctx,
 
         if (pane == PANE_HISTORY) {
                 // Can only be opened if everything else is opened, so no checking needed.
-                return (vec4) { .x0 = w/2 + 2, .y0 = h/2 + 1, .x1 = w/2 + (w/2/2) - 2, .y1 = h-1 };
+                return (vec4) { .x0 = w/2 + 2, .y0 = h/2 + 1, .x1 = w/2 + (w/2/2) - 2, .y1 = h };
         }
 
         if (pane == PANE_INFO) {
                 // Can only be opened if everything else is opened, so no checking needed.
-                return (vec4) { .x0 = w/2 + (w/2/2) + 2, .y0 = h/2 + 1, .x1 = w-2, .y1 = h-1 };
+                return (vec4) { .x0 = w/2 + (w/2/2) + 2, .y0 = h/2 + 1, .x1 = w-2, .y1 = h };
         }
 
         assert(!"unhandled pane");
+}
+
+static size_t
+scroll_offset(size_t offset,
+              size_t selected,
+              size_t count,
+              size_t height)
+{
+        if (!height || count <= height)
+                return 0;
+
+        if (offset > count-height)
+                offset = count-height;
+
+        if (selected < offset)
+                return selected;
+
+        if (selected-offset >= height)
+                return selected-height+1;
+
+        return offset;
 }
 
 static int
@@ -335,27 +366,50 @@ static void
 draw_spinner(void)
 {
         static const char spinner[] = {'|', '/', '-', '\\'};
-        static int8_t i = 0;
+        static size_t frame;
 
-        if (i < 10)
-                printf(" %c", spinner[0]);
-        else if (i < 20)
-                printf(" %c", spinner[1]);
-        else if (i < 30)
-                printf(" %c", spinner[2]);
-        else if (i < 40)
-                printf(" %c", spinner[3]);
-        else
-                i = -1;
-        ++i;
+        printf(" %c", spinner[frame/10]);
+        frame = (frame+1) % (10*sizeof(spinner));
+}
+
+static size_t
+draw_text(const char *s, size_t width)
+{
+        // clip at character boundaries and return the unused terminal columns
+        mbstate_t state = {0};
+        wchar_t ch;
+        size_t n;
+        int cols;
+
+        while (width && s && *s) {
+                n = mbrtowc(&ch, s, MB_CUR_MAX, &state);
+                if (n == (size_t)-1 || n == (size_t)-2) {
+                        state = (mbstate_t){0};
+                        n = 1;
+                        cols = -1;
+                } else {
+                        cols = wcwidth(ch);
+                }
+                if (cols < 0) {
+                        putchar('?');
+                        --width;
+                } else {
+                        if ((size_t)cols > width)
+                                break;
+                        fwrite(s, 1, n, stdout);
+                        width -= (size_t)cols;
+                }
+                s += n;
+        }
+        return width;
 }
 
 static void
-draw_tracks(const player_context *ctx)
+draw_tracks(player_context *ctx)
 {
         vec4 v;
         const playlist *pl;
-        size_t n;
+        size_t n, height, width, offset;
 
         if (!(ctx->state & STATE_TRACKS_OPEN))
                 return;
@@ -366,15 +420,32 @@ draw_tracks(const player_context *ctx)
         pl = ctx->current.playlist.actual;
         n = pl->tracks.len;
 
+        if (v.y1 <= v.y0 || v.x1 <= v.x0)
+                return;
+
+        height = v.y1-v.y0;
+        width = v.x1-v.x0;
+
+        ctx->scroll.tracks = scroll_offset(ctx->scroll.tracks,
+                                           pl->i, n, height);
+        offset = ctx->scroll.tracks;
+
         if (ctx->pane != PANE_TRACKS)
                 printf(GRAY);
 
-        for (size_t i = 0; i < n; ++i) {
+        for (size_t row = 0; row < height; ++row) {
                 const track *trak;
+                size_t i, remaining;
 
-                trak = ctx->current.playlist.actual->tracks.data[i];
+                i = offset+row;
 
-                gotoxy(v.x0, v.y0+i);
+                gotoxy(v.x0, v.y0+row);
+                if (i >= n) {
+                        printf("%*s", (int)width, "");
+                        continue;
+                }
+
+                trak = pl->tracks.data[i];
 
                 if (i == pl->i)
                         printf(INVERT);
@@ -382,13 +453,14 @@ draw_tracks(const player_context *ctx)
                 if (trak->id == ctx->current.track.id)
                         printf(YELLOW BOLD);
 
-                printf("%s", trak->title.chars);
+                remaining = draw_text(trak->title.chars, width);
 
                 if (i == pl->i || trak->id == ctx->current.track.id) {
                         printf(RESET);
                         if (ctx->pane != PANE_TRACKS)
                                 printf(GRAY);
                 }
+                printf("%*s", (int)remaining, "");
         }
 
         if (ctx->pane != PANE_TRACKS)
@@ -396,46 +468,57 @@ draw_tracks(const player_context *ctx)
 }
 
 static void
-draw_playlists(const player_context *ctx)
+draw_playlists(player_context *ctx)
 {
-        size_t w;
-        size_t draw_end;
         const playlist_ar *playlists;
+        size_t height, width, offset;
         vec4 v;
 
         if (!(ctx->state & STATE_PLAYLIST_OPEN))
                 return;
 
-        w = g_config.term.w;
-        draw_end = ctx->state & STATE_TRACKS_OPEN ? w/2 : w;
         playlists = &ctx->lib->playlists;
         v = pane_dims(ctx, PANE_PLAYLISTS);
+
+        if (v.y1 <= v.y0 || v.x1 <= v.x0)
+                return;
+
+        height = v.y1-v.y0;
+        width = v.x1-v.x0;
+
+        ctx->scroll.playlists = scroll_offset(ctx->scroll.playlists,
+                                              ctx->current.playlist.i,
+                                              playlists->len, height);
+        offset = ctx->scroll.playlists;
 
         if (ctx->pane != PANE_PLAYLISTS)
                 printf(GRAY);
 
-        for (size_t i = 0; i < playlists->len; ++i) {
+        for (size_t row = 0; row < height; ++row) {
                 const str *name;
-                size_t n;
+                size_t i, remaining;
+
+                i = offset+row;
+
+                gotoxy(v.x0, v.y0+row);
+                if (i >= playlists->len) {
+                        printf("%*s", (int)width, "");
+                        continue;
+                }
 
                 name = &playlists->data[i].name;
-                n = name->len;
-
-                gotoxy(v.x0, v.y0+i);
 
                 if (i == ctx->current.playlist.i)
                         printf(INVERT);
 
-                if (n >= draw_end)
-                        printf("%.*s...", (int)(draw_end-n-4), name->chars);
-                else
-                        printf("%s", playlists->data[i].name.chars);
+                remaining = draw_text(name->chars, width);
 
                 if (i == ctx->current.playlist.i) {
                         printf(RESET);
                         if (ctx->pane != PANE_PLAYLISTS)
                                 printf(GRAY);
                 }
+                printf("%*s", (int)remaining, "");
         }
 
         if (ctx->pane != PANE_PLAYLISTS)
@@ -556,28 +639,39 @@ static void
 draw_history(const player_context *ctx)
 {
         vec4 v;
-        size_t n;
+        size_t n, height, width, offset;
+
+        if (!(ctx->state & STATE_TRACK_INFO_OPEN))
+                return;
 
         v = pane_dims(ctx, PANE_HISTORY);
         n = ctx->history.len;
 
-        clear_pane(ctx, PANE_HISTORY);
+        if (v.y1 <= v.y0 || v.x1 <= v.x0)
+                return;
 
-        for (size_t i = 0; i < n; ++i) {
-                const track *t;
+        height = v.y1-v.y0;
+        width = v.x1-v.x0;
+        offset = n > height ? n-height : 0;
 
-                t = ctx->history.data[i].track;
+        for (size_t row = 0; row < height; ++row) {
+                size_t i = offset+row, remaining = width;
 
-                gotoxy(v.x0, v.y0+i);
+                gotoxy(v.x0, v.y0+row);
+                if (i < n && width > 4) {
+                        const track *t = ctx->history.data[i].track;
+                        int latest = i == n-1;
 
-                if (i == n-1) printf(INVERT);
-
-                printf("> %s", t->title.chars);
-
-                if (i == n-1) {
-                        printf(RESET);
-                        draw_spinner();
+                        if (latest)
+                                printf(INVERT);
+                        printf("> ");
+                        remaining = draw_text(t->title.chars, width-(latest ? 4u : 2u));
+                        if (latest) {
+                                printf(RESET);
+                                draw_spinner();
+                        }
                 }
+                printf("%*s", (int)remaining, "");
         }
 }
 
@@ -586,14 +680,9 @@ draw_info(const player_context *ctx)
 {
         vec4 v;
         const track *t;
-        const char *title;
-        const char *artist;
-        const char *genre;
-        const char *path;
-        track_id id;
-
-        static const size_t PATH_TXT_PADDING = 4; // strlen("Path")
-        static const size_t ELLIPSIS_PADDING = 3; // strlen("...")
+        static const char *const labels[] = {"Title: ", "Artist: ", "Genre: ", "Path: ", "ID: "};
+        const char *values[5];
+        char id[32];
 
         if (!(ctx->state & STATE_TRACK_INFO_OPEN))
                 return;
@@ -603,23 +692,23 @@ draw_info(const player_context *ctx)
 
         assert(t);
 
-        title = t->title.len > 0   ? t->title.chars  : "<unknown>";
-        artist = t->artist.len > 0 ? t->artist.chars : "<unknown>";
-        genre = t->genre.len > 0   ? t->genre.chars  : "<unknown>";
-        path = t->path.len > 0     ? t->path.chars   : "<unknown>";
-        id = t->id;
+        if (v.x1 <= v.x0)
+                return;
+        snprintf(id, sizeof(id), "%lld", (long long)t->id);
+        values[0] = t->title.len ? t->title.chars : "<unknown>";
+        values[1] = t->artist.len ? t->artist.chars : "<unknown>";
+        values[2] = t->genre.len ? t->genre.chars : "<unknown>";
+        values[3] = t->path.len ? t->path.chars : "<unknown>";
+        values[4] = id;
 
-        gotoxy(v.x0, v.y0);
+        for (size_t i = 0; i < sizeof(labels)/sizeof(labels[0]) && v.y0+i < v.y1; ++i) {
+                size_t remaining;
 
-        printf("Title: %s", title);   gotoxy(v.x0, v.y0+1);
-        printf("Artist: %s", artist); gotoxy(v.x0, v.y0+2);
-        printf("Genre: %s", genre);   gotoxy(v.x0, v.y0+3);
-        if (v.x0 + t->path.len > v.x1)
-                printf("Path: %.*s...", (int)(v.x1-v.x0 - PATH_TXT_PADDING - ELLIPSIS_PADDING - 1), path);
-        else
-                printf("Path: %s", path);
-        gotoxy(v.x0, v.y0+4);
-        printf("ID: %d", (int)id);
+                gotoxy(v.x0, v.y0+i);
+                remaining = draw_text(labels[i], v.x1-v.x0);
+                remaining = draw_text(values[i], remaining);
+                printf("%*s", (int)remaining, "");
+        }
 }
 
 static void
@@ -644,10 +733,17 @@ static void
 choose(player_context *ctx)
 {
         if (ctx->pane == PANE_PLAYLISTS) {
+                playlist *pl;
+
+                pl = &ctx->lib->playlists.data[ctx->current.playlist.i];
+
+                if (pl != ctx->current.playlist.actual)
+                        ctx->scroll.tracks = 0;
+
                 clear_pane(ctx, PANE_TRACKS);
                 ctx->state |= STATE_TRACKS_OPEN;
                 ctx->pane = PANE_TRACKS;
-                ctx->current.playlist.actual = &ctx->lib->playlists.data[ctx->current.playlist.i];
+                ctx->current.playlist.actual = pl;
         } else if (ctx->pane == PANE_TRACKS) {
                 const playlist *pl;
                 track *trak;

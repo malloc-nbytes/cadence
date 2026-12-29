@@ -8,6 +8,7 @@
 #include "logos.h"
 
 #include <errno.h>
+#include <locale.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,7 @@ cleanup(void)
 static int
 init(void)
 {
+        setlocale(LC_CTYPE, "");
         if (!get_terminal_xy(&g_config.term.w, &g_config.term.h))
                 return 0;
 
