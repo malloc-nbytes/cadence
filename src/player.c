@@ -11,8 +11,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
-#include <poll.h>
-#include <unistd.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define INCREMENT_TRACK_INDEX(ctx) \
@@ -70,7 +69,7 @@ typedef struct {
         float phase;
 } visualizer;
 
-typedef struct {
+struct player_context {
         library *lib;
         player_state state;
         pane_t pane;
@@ -87,7 +86,7 @@ typedef struct {
         histent_ar history;
         playback audio;
         visualizer vis;
-} player_context;
+};
 
 typedef struct {
         size_t x0;
@@ -460,7 +459,7 @@ capture_level(void *userdata, float *frames, ma_uint64 count)
 }
 
 static void
-draw_visualizer(player_context *ctx)
+draw_visualizer(player_context *ctx, vec4 v)
 {
         static const float full_scale_rms = .60f;
         static const float ripple_threshold = .60f;
@@ -469,12 +468,8 @@ draw_visualizer(player_context *ctx)
         const size_t steps = sizeof(vis->trail) / sizeof(vis->trail[0]);
         size_t w, h, left, top, width = 0;
         float level, depth;
-        vec4 v;
 
-        if (!(ctx->state & STATE_TRACK_INFO_OPEN) || g_config.term.w < 8)
-                return;
-        v = pane_dims(ctx, PANE_VISUALIZER);
-        if (v.y1 < v.y0)
+        if (v.y1 < v.y0 || v.x1 < v.x0)
                 return;
         w = v.x1 - v.x0 + 1;
         h = v.y1 - v.y0 + 1;
@@ -509,7 +504,7 @@ draw_visualizer(player_context *ctx)
         vis->ripple *= .8f;
         if (level > ripple_threshold) {
                 float attack = fmaxf(0.f, vis->trail[0] - vis->trail[1]);
-                float drive = (level - ripple_threshold) / (full_scale_rms - ripple_threshold);
+                float drive = (level - ripple_threshold) / fmaxf(.01f, full_scale_rms - ripple_threshold);
 
                 vis->ripple = fmaxf(vis->ripple, fminf(2.f, drive + 3.f * attack));
         }
@@ -692,8 +687,8 @@ pane_left(player_context *ctx)
         ctx->pane = PANE_PLAYLISTS;
 }
 
-static int
-process_input(player_context *ctx)
+int
+player_input(player_context *ctx)
 {
         char ch;
 
@@ -729,69 +724,68 @@ process_input(player_context *ctx)
         return 1;
 }
 
-void
-run_player(library *lib)
+player_context *
+player_create(library *lib)
 {
-        player_context ctx = (player_context) {
-                .lib = lib,
-                .state = STATE_PLAYLIST_OPEN,
-                .pane = PANE_PLAYLISTS,
-                .current = {
-                        .playlist = {
-                                .i = 0,
-                                .actual = NULL,
-                        },
-                        .track = {
-                                .id = -1,
-                                .actual = NULL,
-                        },
-                },
-                .history = array_empty(),
-                .audio = (playback) {
-                        .engine = (ma_engine) {},
-                        .sound = (ma_sound) {},
-                        .current = NULL,
-                        .duration = 0.f,
-                },
-        };
-
-        struct pollfd pfd = {
-                .fd = STDIN_FILENO,
-                .events = POLLIN,
-        };
-
+        player_context *ctx;
         ma_engine_config config = ma_engine_config_init();
-        size_t w, h;
+
+        ctx = calloc(1, sizeof(*ctx));
+        if (!ctx)
+                return NULL;
+        ctx->lib = lib;
+        ctx->state = STATE_PLAYLIST_OPEN;
+        ctx->pane = PANE_PLAYLISTS;
+        ctx->current.track.id = -1;
+        atomic_init(&ctx->vis.level, 0);
 
         config.channels = 2;
         config.onProcess = capture_level;
-        config.pProcessUserData = &ctx.vis;
-        if (ma_engine_init(&config, &ctx.audio.engine) != MA_SUCCESS)
-                return;
-
-        while (1) {
-                if (get_terminal_xy(&w, &h) && w >= 8 && h >= 3 && h < SIZE_MAX &&
-                    (w != g_config.term.w || h != g_config.term.h)) {
-                        g_config.term.w = w;
-                        g_config.term.h = h;
-                        clear_terminal();
-                }
-                draw_borders(&ctx);
-                draw_playlists(&ctx);
-                draw_tracks(&ctx);
-                draw_visualizer(&ctx);
-                draw_history(&ctx);
-                draw_info(&ctx);
-
-                FLUSH;
-
-                if (poll(&pfd, 1, 16) > 0 && (pfd.revents && POLLIN)) {
-                        if (!process_input(&ctx))
-                                break;
-                }
+        config.pProcessUserData = &ctx->vis;
+        if (ma_engine_init(&config, &ctx->audio.engine) != MA_SUCCESS) {
+                free(ctx);
+                return NULL;
         }
+        return ctx;
+}
 
-        if (ctx.audio.current)
-                ma_sound_uninit(&ctx.audio.sound);
-        ma_engine_uninit(&ctx.audio.engine);
+void
+player_destroy(player_context *ctx)
+{
+        if (!ctx)
+                return;
+        if (ctx->audio.current)
+                ma_sound_uninit(&ctx->audio.sound);
+        ma_engine_uninit(&ctx->audio.engine);
+        array_free(ctx->history);
+        free(ctx);
+}
+
+int
+player_is_playing(const player_context *ctx)
+{
+        return ctx && ctx->audio.current && ma_sound_is_playing(&ctx->audio.sound);
+}
+
+void
+draw_menu_visualizer(player_context *ctx)
+{
+        size_t w = g_config.term.w;
+        size_t h = g_config.term.h;
+
+        if (w && h >= 2)
+                draw_visualizer(ctx, (vec4){0, 0, w-1, h-2});
+}
+
+void
+draw_player(player_context *ctx)
+{
+        draw_borders(ctx);
+        draw_playlists(ctx);
+        draw_tracks(ctx);
+        if ((ctx->state & STATE_TRACK_INFO_OPEN) && g_config.term.w >= 8)
+                draw_visualizer(ctx, pane_dims(ctx, PANE_VISUALIZER));
+        draw_history(ctx);
+        draw_info(ctx);
+        FLUSH;
 }
