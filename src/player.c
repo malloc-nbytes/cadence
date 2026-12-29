@@ -46,7 +46,6 @@ typedef enum {
         STATE_PLAYLIST_OPEN     = 1 << 1,
         STATE_TRACKS_OPEN       = 1 << 2,
         STATE_TRACK_INFO_OPEN   = 1 << 3,
-        STATE_VISUALIZER_OPEN = 1 << 4,
 } player_state;
 
 typedef struct {
@@ -142,7 +141,6 @@ draw_borders(const player_context *ctx)
         int playlist_;
         int tracks;
         int track_info;
-        int visualizer;
 
         w = g_config.term.w;
         h = g_config.term.h;
@@ -151,14 +149,13 @@ draw_borders(const player_context *ctx)
         playlist_ = ctx->state & STATE_PLAYLIST_OPEN;
         tracks = ctx->state & STATE_TRACKS_OPEN;
         track_info = ctx->state & STATE_TRACK_INFO_OPEN;
-        visualizer = ctx->state & STATE_VISUALIZER_OPEN;
 
         gotoxy(0, 0); putchar('+');
         gotoxy(0, h); putchar('+');
         gotoxy(w, 0); putchar('+');
         gotoxy(w, h); putchar('+');
 
-        if (none || (playlist_ && !tracks && !track_info && !visualizer)) {
+        if (none || (playlist_ && !tracks && !track_info)) {
                 gotoxy(1, 0);
                 for (size_t i = 0; i < w-2; ++i)
                         putchar('-');
@@ -172,7 +169,7 @@ draw_borders(const player_context *ctx)
                         gotoxy(w-1, i);
                         putchar('|');
                 }
-        } else if (playlist_ && tracks && !track_info && !visualizer) {
+        } else if (playlist_ && tracks && !track_info) {
                 gotoxy(1, 0);
                 for (size_t i = 0; i < w-2; ++i) {
                         if (i == (w-2)/2)
@@ -199,7 +196,7 @@ draw_borders(const player_context *ctx)
                         gotoxy(w/2, i);
                         putchar('|');
                 }
-        } else if (playlist_ && tracks && track_info && visualizer) {
+        } else if (playlist_ && tracks && track_info) {
                 gotoxy(1, 0);
                 for (size_t i = 0; i < w-2; ++i) {
                         if (i == (w-2)/2)
@@ -276,7 +273,7 @@ static void
 draw_spinner(void)
 {
         static const char spinner[] = {'|', '/', '-', '\\'};
-        static ssize_t i = 0;
+        static int8_t i = 0;
 
         if (i < 10)
                 printf(" %c", spinner[0]);
@@ -429,7 +426,6 @@ choose(player_context *ctx)
                 ctx->current.track.id = trak->id;
 
                 ctx->state |= STATE_TRACK_INFO_OPEN;
-                ctx->state |= STATE_VISUALIZER_OPEN;
 
                 if (!play_track(ctx, trak))
                         return; // TODO: error here

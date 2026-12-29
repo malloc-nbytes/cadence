@@ -137,6 +137,9 @@ input_in_minibuffer(const char     *prompt,
                         } else if (ch == CTRL_F) {
                                 if (cx < res.len)
                                         ++cx;
+                        } else if (ch == CTRL_G) {
+                                str_clear(&res);
+                                goto done;
                         }
                 } break;
                 case INPUT_TYPE_ALT:
