@@ -174,6 +174,9 @@ draw_tracks(const player_context *ctx)
         pl = ctx->playlist.current;
         n = pl->tracks.len;
 
+        if (ctx->pane != PANE_TRACKS)
+                printf(GRAY);
+
         for (size_t i = 0; i < n; ++i) {
                 const track *trak;
 
@@ -186,9 +189,15 @@ draw_tracks(const player_context *ctx)
 
                 printf("%s", trak->title.chars);
 
-                if (i == pl->i)
+                if (i == pl->i) {
                         printf(RESET);
+                        if (ctx->pane != PANE_TRACKS)
+                                printf(GRAY);
+                }
         }
+
+        if (ctx->pane != PANE_TRACKS)
+                printf(RESET);
 
         FLUSH;
 }
@@ -211,7 +220,8 @@ draw_playlists(const player_context *ctx)
         playlists = &ctx->lib->playlists;
         v = pane_dims(ctx, PANE_PLAYLISTS);
 
-        // gotoxy(v.x0, v.y0);
+        if (ctx->pane != PANE_PLAYLISTS)
+                printf(GRAY);
 
         for (size_t i = 0; i < playlists->len; ++i) {
                 const str *name;
@@ -230,9 +240,15 @@ draw_playlists(const player_context *ctx)
                 else
                         printf("%s", playlists->data[i].name.chars);
 
-                if (i == ctx->playlist.i)
+                if (i == ctx->playlist.i) {
                         printf(RESET);
+                        if (ctx->pane != PANE_PLAYLISTS)
+                                printf(GRAY);
+                }
         }
+
+        if (ctx->pane != PANE_PLAYLISTS)
+                printf(RESET);
 
         FLUSH;
 }
@@ -270,15 +286,19 @@ choose(player_context *ctx)
 static void
 pane_right(player_context *ctx)
 {
-        (void)ctx;
-        assert(!"unimplemented");
+        if (ctx->state != (STATE_PLAYLIST_OPEN | STATE_TRACKS_OPEN))
+                return;
+
+        ctx->pane = PANE_TRACKS;
 }
 
 static void
 pane_left(player_context *ctx)
 {
-        (void)ctx;
-        assert(!"unimplemented");
+        if (ctx->state != (STATE_PLAYLIST_OPEN | STATE_TRACKS_OPEN))
+                return;
+
+        ctx->pane = PANE_PLAYLISTS;
 }
 
 static int
