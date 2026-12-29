@@ -58,3 +58,4 @@ dkms.conf
 src/*.mk
 src/bin/*
 src/obj/*
+src/include/config.h
