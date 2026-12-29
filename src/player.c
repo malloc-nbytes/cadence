@@ -240,6 +240,14 @@ draw_borders(const player_context *ctx)
                         else
                                 putchar('-');
                 }
+
+                for (size_t i = 0; i < h/2 + 1; ++i) {
+                        gotoxy(w/2 + (w/2/2), h/2 + i);
+                        if (i == 0 || i == h/2)
+                                putchar('+');
+                        else
+                                putchar('|');
+                }
         }
 
         FLUSH;
@@ -387,6 +395,15 @@ draw_playlists(const player_context *ctx)
 }
 
 static void
+draw_info(const player_context *ctx)
+{
+        (void)ctx;
+        assert(!"unimplemented");
+
+        FLUSH;
+}
+
+static void
 down(player_context *ctx)
 {
         if (ctx->pane == PANE_PLAYLISTS)
@@ -526,6 +543,7 @@ run_player(library *lib)
                 draw_borders(&ctx);
                 draw_playlists(&ctx);
                 draw_tracks(&ctx);
+                //draw_info(&ctx);
 
                 if (poll(&pfd, 1, 16) > 0 && (pfd.revents && POLLIN)) {
                         if (!process_input(&ctx))
