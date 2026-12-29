@@ -45,7 +45,7 @@ init(void)
 static void
 draw_menu(player_context *player, int playing)
 {
-        static const char hint[] = "type / to enter a command";
+        static const char hint[] = "type / to enter a command, [p] for playlists, or [q] to quit";
         size_t w = g_config.term.w;
         size_t h = g_config.term.h;
         size_t rows = sizeof(CADENCE_LOGO) / sizeof(CADENCE_LOGO[0]);
@@ -118,16 +118,25 @@ main_menu(void)
                         redraw = !in_player;
                         continue;
                 }
-                if (get_input(&ch) != INPUT_TYPE_NORMAL || ch != '/')
+                if (get_input(&ch) != INPUT_TYPE_NORMAL || (ch != '/' && ch != 'p' && ch != 'q'))
                         continue;
 
-                command = input_in_minibuffer("/", 0, get_commands(COMMANDS_CONTEXT_MAIN_MENU));
-                playlists = command && strcmp(command, COMMAND_PLAYLISTS) == 0;
-                quit = command && strcmp(command, COMMAND_QUIT) == 0;
-                free(command);
+                if (ch == 'q') {
+                        quit = 1;
+                        playlists = 0;
+                } else if (ch == 'p') {
+                        quit = 0;
+                        playlists = 1;
+                } else {
+                        command = input_in_minibuffer("/", 0, get_commands(COMMANDS_CONTEXT_MAIN_MENU));
+                        playlists = command && strcmp(command, COMMAND_PLAYLISTS) == 0;
+                        quit = command && strcmp(command, COMMAND_QUIT) == 0;
+                        free(command);
+                }
+
                 if (quit)
                         break;
-                if (playlists && !player) {
+                if ((playlists || ch == 'p') && !player) {
                         player = player_create(&lib);
                         if (player)
                                 init_library(&lib);

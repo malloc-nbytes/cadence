@@ -483,9 +483,9 @@ draw_visualizer(player_context *ctx, vec4 v)
 
         if (w < width + 8 || h < rows + 4) {
                 // Scroll recent levels from right to left.
-                fputs(CYAN, stdout);
                 for (size_t y = 0; y < h; ++y) {
                         gotoxy(v.x0, v.y0+y);
+                        fputs(y < h/5 ? YELLOW : y < h/2 ? MAGENTA : CYAN, stdout);
                         for (size_t x = 0; x < w; ++x) {
                                 size_t index = (w-1-x) * steps / w;
                                 float height = vis->trail[index] * (float)h;
@@ -515,6 +515,7 @@ draw_visualizer(player_context *ctx, vec4 v)
         for (size_t y = 0; y < h; ++y) {
                 float dy = fabsf(2.f * (float)y + 1.f - (float)(2*top+rows));
                 size_t logo_x = left;
+                int previous = 0;
 
                 if (y >= top && y < top+rows && vis->ripple >= .5f) {
                         float wave = sinf(.72f * (float)(y-top) - vis->phase);
@@ -522,13 +523,14 @@ draw_visualizer(player_context *ctx, vec4 v)
                 }
 
                 gotoxy(v.x0, v.y0+y);
-                fputs(CYAN, stdout);
                 for (size_t x = 0; x < w; ++x) {
                         float dx, distance, angle, radius;
                         size_t index;
+                        int glyph;
 
                         if (x == logo_x && y >= top && y < top+rows) {
-                                printf(RESET BOLD "%-*s" RESET CYAN, (int)width, logo_thorn[y-top]);
+                                printf(RESET BOLD "%-*s" RESET, (int)width, logo_thorn[y-top]);
+                                previous = 0;
                                 x += width-1;
                                 continue;
                         }
@@ -538,8 +540,13 @@ draw_visualizer(player_context *ctx, vec4 v)
                         angle = atan2f(dx/(float)width, dy/(2.f*(float)rows));
                         index = (size_t)(angle * (2.f / 3.141593f) * (float)(steps-1));
                         radius = 1.f + (depth-1.f) * (.35f*vis->trail[0] + .65f*vis->trail[index]);
-                        putchar(distance > radius ? ' ' : distance < 1.1f ? '.' :
-                                distance > radius-1.5f ? '#' : '+');
+                        glyph = distance > radius ? ' ' : distance < 1.1f ? '.' :
+                                distance > radius-1.5f ? '#' : '+';
+                        if (glyph != ' ' && glyph != previous) {
+                                fputs(glyph == '.' ? CYAN : glyph == '+' ? MAGENTA : YELLOW, stdout);
+                                previous = glyph;
+                        }
+                        putchar(glyph);
                 }
                 fputs(RESET, stdout);
         }
