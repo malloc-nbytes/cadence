@@ -8,6 +8,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <poll.h>
+#include <unistd.h>
 
 #define INCREMENT_TRACK_INDEX(ctx) \
         do { \
@@ -90,6 +92,38 @@ pane_dims(const player_context *ctx,
         }
 
         assert(!"unhandled state");
+}
+
+static int
+play_track(player_context *ctx,
+           const track    *trak)
+{
+        ma_result result;
+
+        if (ctx->audio.current) {
+                ma_sound_uninit(&ctx->audio.sound);
+                ctx->audio.current = NULL;
+        }
+
+        result = ma_sound_init_from_file(&ctx->audio.engine,
+                                         trak->path.chars,
+                                         MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION,
+                                         NULL,
+                                         NULL,
+                                         &ctx->audio.sound);
+
+        if (result != MA_SUCCESS)
+                return 0;
+
+        result = ma_sound_start(&ctx->audio.sound);
+        if (result != MA_SUCCESS) {
+                ma_sound_uninit(&ctx->audio.sound);
+                return 0;
+        }
+
+        ctx->audio.current = trak;
+
+        return 1;
 }
 
 static void
@@ -306,7 +340,18 @@ choose(player_context *ctx)
                 ctx->pane = PANE_TRACKS;
                 ctx->playlist.current = &ctx->lib->playlists.data[ctx->playlist.i];
         } else if (ctx->pane == PANE_TRACKS) {
-                assert(!"unimplemented");
+                const playlist *pl;
+                const track *trak;
+
+                pl = ctx->playlist.current;
+
+                if (!pl || pl->i >= pl->tracks.len)
+                        return;
+
+                trak = pl->tracks.data[pl->i];
+
+                if (!play_track(ctx, trak))
+                        return; // TODO: error here
         }
 }
 
@@ -380,6 +425,11 @@ run_player(library *lib)
                 },
         };
 
+        struct pollfd pfd = {
+                .fd = STDIN_FILENO,
+                .events = POLLIN,
+        };
+
         ma_engine_init(NULL, &ctx.audio.engine);
 
         while (1) {
@@ -387,8 +437,10 @@ run_player(library *lib)
                 draw_playlists(&ctx);
                 draw_tracks(&ctx);
 
-                if (!process_input(&ctx))
-                        break;
+                if (poll(&pfd, 1, 16) > 0 && (pfd.revents && POLLIN)) {
+                        if (!process_input(&ctx))
+                                break;
+                }
         }
 
         ma_engine_uninit(&ctx.audio.engine);
