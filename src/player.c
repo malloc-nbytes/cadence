@@ -11,7 +11,7 @@
 #define INCREMENT_TRACK_INDEX(ctx) \
         do { \
                 if (!((ctx).lib->playlists.data[(ctx).playlist.i].i \
-                      >= (ctx).lib->playlists.data[(ctx).playlist.i].tracks.len)) \
+                      >= (ctx).lib->playlists.data[(ctx).playlist.i].tracks.len-1)) \
                         ++(ctx).lib->playlists.data[(ctx).playlist.i].i; \
         } while (0)
 
@@ -62,7 +62,8 @@ typedef struct {
 } vec4;
 
 static vec4
-border_info(const player_context *ctx)
+pane_dims(const player_context *ctx,
+          uint32_t              selected_window)
 {
         size_t w, h;
 
@@ -71,6 +72,20 @@ border_info(const player_context *ctx)
 
         if ((ctx->state & STATE_NONE) || !ctx->state)
                 return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
+        if (selected_window == WINDOW_SELECTED_PLAYLIST) {
+                if (!(ctx->state & STATE_TRACKS_OPEN))
+                        return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
+                else if (ctx->state & STATE_TRACKS_OPEN)
+                        return (vec4) { .x0 = 2, .y0 = 1, .x1 = (w-2)/2, .y1 = h-1, };
+                assert(!"unhandled state");
+        }
+        if (selected_window == WINDOW_SELECTED_TRACKS) {
+                if (!(ctx->state & STATE_PLAYLIST_OPEN))
+                        return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
+                else if (ctx->state & STATE_PLAYLIST_OPEN)
+                        return (vec4) { .x0 = w/2 + 2, .y0 = 1, .x1 = w-2, .y1 = h-1 };
+                assert(!"unhandled state");
+        }
 
         assert(!"unhandled state");
 }
@@ -94,7 +109,7 @@ draw_borders(const player_context *ctx)
         track_info = ctx->state & STATE_TRACK_INFO_OPEN;
         option_panel = ctx->state & STATE_OPTION_PANEL_OPEN;
 
-        if (none) {
+        if (none || (playlist_ && !tracks && !track_info && !option_panel)) {
                 gotoxy(0, 0); putchar('+');
                 gotoxy(0, h); putchar('+');
                 gotoxy(w, 0); putchar('+');
@@ -113,6 +128,66 @@ draw_borders(const player_context *ctx)
                         gotoxy(g_config.term.w-1, i);
                         putchar('|');
                 }
+        } else if (playlist_ && tracks) {
+                gotoxy(0, 0); putchar('+');
+                gotoxy(0, h); putchar('+');
+                gotoxy(w, 0); putchar('+');
+                gotoxy(w, h); putchar('+');
+
+                gotoxy(1, 0);
+                for (size_t i = 0; i < w-2; ++i) {
+                        if (i == (w-2)/2)
+                                putchar('+');
+                        else
+                                putchar('-');
+                }
+                gotoxy(1, h);
+                for (size_t i = 0; i < w-2; ++i) {
+                        if (i == (w-2)/2)
+                                putchar('+');
+                        else
+                                putchar('-');
+                }
+
+                for (size_t i = 1; i < h; ++i) {
+                        gotoxy(w/2, i);
+                        putchar('|');
+                }
+        }
+
+        FLUSH;
+}
+
+static void
+draw_tracks(const player_context *ctx)
+{
+        vec4 v;
+        const playlist *pl;
+        size_t n;
+
+        if (!(ctx->state & STATE_TRACKS_OPEN))
+                return;
+
+        assert(ctx->playlist.current);
+
+        v = pane_dims(ctx, WINDOW_SELECTED_TRACKS);
+        pl = ctx->playlist.current;
+        n = pl->tracks.len;
+
+        for (size_t i = 0; i < n; ++i) {
+                const track *trak;
+
+                trak = ctx->playlist.current->tracks.data[i];
+
+                gotoxy(v.x0, v.y0+i);
+
+                if (i == pl->i)
+                        printf(INVERT);
+
+                printf("%s", trak->title.chars);
+
+                if (i == pl->i)
+                        printf(RESET);
         }
 
         FLUSH;
@@ -126,11 +201,14 @@ draw_playlists(const player_context *ctx)
         const playlist_ar *playlists;
         vec4 v;
 
+        if (!(ctx->state & STATE_PLAYLIST_OPEN))
+                return;
+
         w = g_config.term.w;
         h = g_config.term.h;
         draw_end = ctx->state & STATE_TRACKS_OPEN ? w/2 : w;
         playlists = &ctx->lib->playlists;
-        v = border_info(ctx);
+        v = pane_dims(ctx, WINDOW_SELECTED_PLAYLIST);
 
         gotoxy(v.x0, v.y0);
 
@@ -176,19 +254,50 @@ up(player_context *ctx)
                 DECREMENT_TRACK_INDEX(*ctx);
 }
 
+static void
+choose(player_context *ctx)
+{
+        if (ctx->selected_window == WINDOW_SELECTED_PLAYLIST) {
+                ctx->state |= STATE_TRACKS_OPEN;
+                ctx->selected_window = WINDOW_SELECTED_TRACKS;
+                ctx->playlist.current = &ctx->lib->playlists.data[ctx->playlist.i];
+        } else if (ctx->selected_window == WINDOW_SELECTED_TRACKS) {
+                assert(!"unimplemented");
+        }
+}
+
+static void
+pane_right(player_context *ctx)
+{
+        assert(!"unimplemented");
+}
+
+static void
+pane_left(player_context *ctx)
+{
+        assert(!"unimplemented");
+}
+
 static int
 process_input(player_context *ctx)
 {
         char ch;
 
         switch (get_input(&ch)) {
-        case INPUT_TYPE_NORMAL:
+        case INPUT_TYPE_NORMAL: {
                 if (ch == 'q')
                         return 0;
                 else if (ch == 'j')
                         down(ctx);
                 else if (ch == 'k')
                         up(ctx);
+                else if (ENTER(ch))
+                        choose(ctx);
+                else if (ch == 'l')
+                        pane_right(ctx);
+                else if (ch == 'h')
+                        pane_left(ctx);
+        } break;
         case INPUT_TYPE_CTRL: {
                 if (ch == CTRL_N)
                         down(ctx);
@@ -207,7 +316,7 @@ run_player(library *lib)
 {
         player_context ctx = (player_context) {
                 .lib = lib,
-                .state = STATE_NONE,
+                .state = STATE_PLAYLIST_OPEN,
                 .selected_window = WINDOW_SELECTED_PLAYLIST,
                 .playlist = {
                         .i = 0,
@@ -218,6 +327,7 @@ run_player(library *lib)
         while (1) {
                 draw_borders(&ctx);
                 draw_playlists(&ctx);
+                draw_tracks(&ctx);
 
                 if (!process_input(&ctx))
                         break;
