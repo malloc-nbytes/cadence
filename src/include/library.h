@@ -7,7 +7,7 @@
 
 #include <stddef.h>
 
-typedef uint64_t track_id;
+typedef int64_t track_id;
 
 ARRAY_DEFINE(track_id, track_id_ar);
 

@@ -13,31 +13,33 @@
 
 #define INCREMENT_TRACK_INDEX(ctx) \
         do { \
-                if (!((ctx).lib->playlists.data[(ctx).playlist.i].i \
-                      >= (ctx).lib->playlists.data[(ctx).playlist.i].tracks.len-1)) \
-                        ++(ctx).lib->playlists.data[(ctx).playlist.i].i; \
+                if (!((ctx).lib->playlists.data[(ctx).current.playlist.i].i \
+                      >= (ctx).lib->playlists.data[(ctx).current.playlist.i].tracks.len-1)) \
+                        ++(ctx).lib->playlists.data[(ctx).current.playlist.i].i; \
         } while (0)
 
 #define DECREMENT_TRACK_INDEX(ctx) \
         do { \
-                if (!((ctx).lib->playlists.data[(ctx).playlist.i].i == 0)) \
-                        --(ctx).lib->playlists.data[(ctx).playlist.i].i;  \
+                if (!((ctx).lib->playlists.data[(ctx).current.playlist.i].i == 0)) \
+                        --(ctx).lib->playlists.data[(ctx).current.playlist.i].i;  \
         } while (0)
 
 #define INCREMENT_PLAYLIST_INDEX(ctx) \
         do { \
-                if (!((ctx).playlist.i >= (ctx).lib->playlists.len-1))  \
-                        ++(ctx).playlist.i; \
+                if (!((ctx).current.playlist.i >= (ctx).lib->playlists.len-1))  \
+                        ++(ctx).current.playlist.i; \
         } while (0)
 
 #define DECREMENT_PLAYLIST_INDEX(ctx) \
         do { \
-                if (!((ctx).playlist.i == 0)) \
-                        --(ctx).playlist.i; \
+                if (!((ctx).current.playlist.i == 0)) \
+                        --(ctx).current.playlist.i; \
         } while (0)
 
 #define PANE_PLAYLISTS 1
 #define PANE_TRACKS    2
+
+typedef uint32_t pane_t;
 
 typedef enum {
         STATE_NONE              = 1 << 0,
@@ -50,11 +52,17 @@ typedef enum {
 typedef struct {
         library *lib;
         player_state state;
-        uint32_t pane;
+        pane_t pane;
         struct {
-                size_t i;
-                playlist *current;
-        } playlist;
+                struct {
+                        size_t i;
+                        playlist *actual;
+                } playlist;
+                struct {
+                        track_id id;
+                        track *actual;
+                } track;
+        } current;
         playback audio;
 } player_context;
 
@@ -67,7 +75,7 @@ typedef struct {
 
 static vec4
 pane_dims(const player_context *ctx,
-          uint32_t              pane)
+          pane_t                pane)
 {
         size_t w, h;
 
@@ -196,7 +204,7 @@ draw_borders(const player_context *ctx)
 
 static void
 clear_pane(const player_context *ctx,
-           uint32_t              pane)
+           pane_t                pane)
 {
         vec4 v;
 
@@ -219,6 +227,25 @@ clear_pane(const player_context *ctx,
 }
 
 static void
+draw_spinner(void)
+{
+        static const char spinner[] = {'|', '/', '-', '\\'};
+        static ssize_t i = 0;
+
+        if (i < 10)
+                printf(" %c", spinner[0]);
+        else if (i < 20)
+                printf(" %c", spinner[1]);
+        else if (i < 30)
+                printf(" %c", spinner[2]);
+        else if (i < 40)
+                printf(" %c", spinner[3]);
+        else
+                i = -1;
+        ++i;
+}
+
+static void
 draw_tracks(const player_context *ctx)
 {
         vec4 v;
@@ -228,10 +255,10 @@ draw_tracks(const player_context *ctx)
         if (!(ctx->state & STATE_TRACKS_OPEN))
                 return;
 
-        assert(ctx->playlist.current);
+        assert(ctx->current.playlist.actual);
 
         v = pane_dims(ctx, PANE_TRACKS);
-        pl = ctx->playlist.current;
+        pl = ctx->current.playlist.actual;
         n = pl->tracks.len;
 
         if (ctx->pane != PANE_TRACKS)
@@ -240,16 +267,19 @@ draw_tracks(const player_context *ctx)
         for (size_t i = 0; i < n; ++i) {
                 const track *trak;
 
-                trak = ctx->playlist.current->tracks.data[i];
+                trak = ctx->current.playlist.actual->tracks.data[i];
 
                 gotoxy(v.x0, v.y0+i);
 
                 if (i == pl->i)
                         printf(INVERT);
 
+                if (trak->id == ctx->current.track.id)
+                        printf(YELLOW BOLD);
+
                 printf("%s", trak->title.chars);
 
-                if (i == pl->i) {
+                if (i == pl->i || trak->id == ctx->current.track.id) {
                         printf(RESET);
                         if (ctx->pane != PANE_TRACKS)
                                 printf(GRAY);
@@ -292,7 +322,7 @@ draw_playlists(const player_context *ctx)
 
                 gotoxy(v.x0, v.y0+i);
 
-                if (i == ctx->playlist.i)
+                if (i == ctx->current.playlist.i)
                         printf(INVERT);
 
                 if (n >= draw_end)
@@ -300,7 +330,7 @@ draw_playlists(const player_context *ctx)
                 else
                         printf("%s", playlists->data[i].name.chars);
 
-                if (i == ctx->playlist.i) {
+                if (i == ctx->current.playlist.i) {
                         printf(RESET);
                         if (ctx->pane != PANE_PLAYLISTS)
                                 printf(GRAY);
@@ -338,17 +368,19 @@ choose(player_context *ctx)
                 clear_pane(ctx, PANE_TRACKS);
                 ctx->state |= STATE_TRACKS_OPEN;
                 ctx->pane = PANE_TRACKS;
-                ctx->playlist.current = &ctx->lib->playlists.data[ctx->playlist.i];
+                ctx->current.playlist.actual = &ctx->lib->playlists.data[ctx->current.playlist.i];
         } else if (ctx->pane == PANE_TRACKS) {
                 const playlist *pl;
                 const track *trak;
 
-                pl = ctx->playlist.current;
+                pl = ctx->current.playlist.actual;
 
                 if (!pl || pl->i >= pl->tracks.len)
                         return;
 
                 trak = pl->tracks.data[pl->i];
+
+                ctx->current.track.id = trak->id;
 
                 if (!play_track(ctx, trak))
                         return; // TODO: error here
@@ -360,6 +392,9 @@ pane_right(player_context *ctx)
 {
         if (ctx->state != (STATE_PLAYLIST_OPEN | STATE_TRACKS_OPEN))
                 return;
+
+        if (ctx->pane == PANE_PLAYLISTS)
+                choose(ctx);
 
         ctx->pane = PANE_TRACKS;
 }
@@ -413,9 +448,15 @@ run_player(library *lib)
                 .lib = lib,
                 .state = STATE_PLAYLIST_OPEN,
                 .pane = PANE_PLAYLISTS,
-                .playlist = {
-                        .i = 0,
-                        .current = NULL,
+                .current = {
+                        .playlist = {
+                                .i = 0,
+                                .actual = NULL,
+                        },
+                        .track = {
+                                .id = -1,
+                                .actual = NULL,
+                        },
                 },
                 .audio = (playback) {
                         .engine = (ma_engine) {},

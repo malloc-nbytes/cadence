@@ -54,7 +54,7 @@ add_track(library    *lib,
         if (!t)
                 return NULL;
         *t = (track) {
-                .id = lib->tracks.len,
+                .id = (int64_t)lib->tracks.len,
                 .path = str_from(path),
                 .artist = str_from(artist),
                 .title = str_from(title),
