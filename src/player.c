@@ -63,7 +63,7 @@ typedef struct {
 
 static vec4
 pane_dims(const player_context *ctx,
-          uint32_t              selected_window)
+          uint32_t              pane)
 {
         size_t w, h;
 
@@ -72,14 +72,14 @@ pane_dims(const player_context *ctx,
 
         if ((ctx->state & STATE_NONE) || !ctx->state)
                 return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
-        if (selected_window == PANE_PLAYLISTS) {
+        if (pane == PANE_PLAYLISTS) {
                 if (!(ctx->state & STATE_TRACKS_OPEN))
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
                 else if (ctx->state & STATE_TRACKS_OPEN)
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = (w-2)/2, .y1 = h-1, };
                 assert(!"unhandled state");
         }
-        if (selected_window == PANE_TRACKS) {
+        if (pane == PANE_TRACKS) {
                 if (!(ctx->state & STATE_PLAYLIST_OPEN))
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
                 else if (ctx->state & STATE_PLAYLIST_OPEN)
@@ -153,6 +153,30 @@ draw_borders(const player_context *ctx)
                         gotoxy(w/2, i);
                         putchar('|');
                 }
+        }
+
+        FLUSH;
+}
+
+static void
+clear_pane(const player_context *ctx,
+           uint32_t              pane)
+{
+        vec4 v;
+
+        if (pane == PANE_PLAYLISTS) {
+                assert(!"unimplemented");
+        } else if (pane == PANE_TRACKS) {
+                if (!(ctx->state & STATE_TRACKS_OPEN))
+                        return;
+                v = pane_dims(ctx, pane);
+                for (size_t i = v.y0; i < v.y1; ++i) {
+                        gotoxy(v.x0, i);
+                        for (size_t j = v.x0; j < v.x1; ++j)
+                                putchar(' ');
+                }
+        } else {
+                assert(!"unknown pane");
         }
 
         FLUSH;
@@ -275,6 +299,7 @@ static void
 choose(player_context *ctx)
 {
         if (ctx->pane == PANE_PLAYLISTS) {
+                clear_pane(ctx, PANE_TRACKS);
                 ctx->state |= STATE_TRACKS_OPEN;
                 ctx->pane = PANE_TRACKS;
                 ctx->playlist.current = &ctx->lib->playlists.data[ctx->playlist.i];
