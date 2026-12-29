@@ -5,6 +5,7 @@
 #include "paths.h"
 #include "library.h"
 #include "player.h"
+#include "logos.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,26 +43,24 @@ init(void)
 static void
 draw_menu(void)
 {
-        static const char *const logo[] = {
-                " ####    ###   ####   #####  #   #   ####  #####",
-                "#       #   #  #   #  #      ##  #  #      #",
-                "#       #####  #   #  ####   # # #  #      ####",
-                "#       #   #  #   #  #      #  ##  #      #",
-                " ####   #   #  ####   #####  #   #   ####  #####",
-        };
         static const char hint[] = "type / to enter a command";
         size_t w = g_config.term.w;
         size_t h = g_config.term.h;
-        size_t rows = sizeof(logo) / sizeof(logo[0]);
-        size_t width = strlen(logo[0]);
+        size_t rows = sizeof(CADENCE_LOGO) / sizeof(CADENCE_LOGO[0]);
+        size_t width = 0;
         size_t y = h / 2;
+
+        for (size_t i = 0; i < rows; ++i) {
+                if (strlen(CADENCE_LOGO[i]) > width)
+                        width = strlen(CADENCE_LOGO[i]);
+        }
 
         clear_terminal();
         if (w >= width && h >= rows + 2) {
                 y = (h - rows - 2) / 2;
                 for (size_t i = 0; i < rows; ++i) {
                         gotoxy((w - width) / 2, y++);
-                        fputs(logo[i], stdout);
+                        fputs(CADENCE_LOGO[i], stdout);
                 }
                 ++y;
         } else if (w >= 7 && h >= 3) {

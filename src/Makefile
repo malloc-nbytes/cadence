@@ -27,6 +27,8 @@ all: $(BINDIR)/$(TARGET)
 $(OBJDIR) $(BINDIR):
 	mkdir -p $@
 
+$(OBJDIR)/main.o: $(INCLUDE)/logos.h
+
 # Compile .c to .o
 $(OBJDIR)/%.o: $(SRCDIR)/%.c | $(OBJDIR)
 	@mkdir -p $(dir $@)
