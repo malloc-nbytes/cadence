@@ -1,23 +1,6 @@
 #!/usr/bin/env python3
 
-# ww: a simple editor
-# Copyright (C) 2026 malloc-nbytes
-# Contact: zdhdev@yahoo.com
-#
-# This program is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, see <https://www.gnu.org/licenses/>.
-
-# This is the file that should run before compiling ww.
+# This is the file that should run before compiling cadence.
 
 import subprocess
 import argparse
@@ -29,7 +12,7 @@ import os
 CONFIG_H_PATH = 'include/config.h'
 
 CFLAGS = [
-    "-Iinclude", "-I../third_party/miniaudio", "-ggdb", "-O2", "-Wall", "-Wextra", "-std=gnu17",
+    "-Iinclude", "-I../third_party/miniaudio", "-lm", "-ggdb", "-O2", "-Wall", "-Wextra", "-std=gnu17",
     "-Wshadow", "-Wconversion", "-Wsign-conversion", "-Wunused", "-Wuninitialized",
     "-Wstrict-prototypes", "-Wmissing-prototypes", "-Wmissing-declarations",
     "-Wredundant-decls", "-Wfloat-equal", "-Wdouble-promotion", "-Wformat=2",
@@ -41,7 +24,6 @@ CFLAGS = [
 PREFIX = '/usr/local'
 CC = None
 SKIP_CHECKS = False
-WITH_LLM = False
 
 def err(msg):
     print(f'[premake ERR]: {msg}')
@@ -194,7 +176,7 @@ def read_version_file(path='../VERSION'):
         return f.read().strip()
 
 def write_config_mk(cc, accepted_flags):
-    global PREFIX, WITH_LLM
+    global PREFIX
 
     config_mk_path = 'config.mk'
     with open(config_mk_path, 'w', encoding='utf-8') as f:
@@ -203,7 +185,7 @@ def write_config_mk(cc, accepted_flags):
         f.write(f'CFLAGS := {" ".join(accepted_flags)}\n')
         f.write(f'DEBUG_FLAGS := -O0 -g3\n')
         f.write(f'PREFIX := {PREFIX}\n')
-        f.write('LDFLAGS := ' + ('-lcurl -lpthread' if WITH_LLM else ' '))
+        f.write('LDFLAGS := -lm')
     print_file(config_mk_path)
     info(f'Wrote {config_mk_path}')
 
@@ -211,7 +193,7 @@ def write_config_mk(cc, accepted_flags):
 # Generate config
 # --------------------------
 def generate_config():
-    global PREFIX, WITH_LLM
+    global PREFIX
 
     info("Detecting system and compiler...")
     cc = detect_compiler()
@@ -249,8 +231,6 @@ def generate_config():
         f.write(f'#define VERSION "{version}"\n\n')
         f.write(f'#define COMPILER "{compiler_version}"\n\n')
         f.write(f'#define PREFIX "{PREFIX}"\n\n')
-        if WITH_LLM:
-            f.write(f'#define WITH_LLM\n\n')
         for macro, exists in macro_results.items():
             f.write(f"#define HAVE_{macro} {1 if exists else 0}\n\n")
         for func, exists in function_results.items():
@@ -260,12 +240,11 @@ def generate_config():
     info("Done.")
 
 def handle_args(argv):
-    global PREFIX, CC, SKIP_CHECKS, WITH_LLM
+    global PREFIX, CC, SKIP_CHECKS
     parser = argparse.ArgumentParser(prog='premake.py', description='Precompile step for ww', epilog='Run `make\' after this script')
     parser.add_argument('--prefix', help='set an install prefix')
     parser.add_argument('--cc', help='set a compiler explicitly')
     parser.add_argument('--skip-checks', action='store_true', help='skip compiler flag checks')
-    parser.add_argument('--with-llm', action='store_true', help='[EXPERIMENTAL] enable ability to interface with Ollama local server')
     args = parser.parse_args()
 
     if args.prefix:
@@ -274,8 +253,6 @@ def handle_args(argv):
         CC = args.cc
     if args.skip_checks:
         SKIP_CHECKS = True
-    if args.with_llm:
-        WITH_LLM = True
 
 if __name__ == "__main__":
     handle_args(sys.argv[1:])

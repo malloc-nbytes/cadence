@@ -3,7 +3,7 @@
 
 #define VERSION "0.0.0"
 
-#define COMPILER "x86_64-pc-linux-gnu-gcc (Gentoo 16.2.1_p20260926 p1) 16.2.1 20260926"
+#define COMPILER "x86_64-pc-linux-gnu-gcc (Gentoo 16.2.1_p20261212 p1) 16.2.1 20261212"
 
 #define PREFIX "/usr/local"
 

@@ -1,3 +1,4 @@
+#include "miniaudio.h"
 #include "player.h"
 #include "term.h"
 #include "global.h"
@@ -84,16 +85,16 @@ draw_borders(const player_context *ctx)
 }
 
 static void
-draw_playlist_selector(const player_context *ctx)
+draw_playlists(const player_context *ctx)
 {
+        size_t w, h;
         size_t draw_end;
         const playlist_ar *playlists;
         vec4 v;
 
-        draw_end = ctx->state & STATE_TRACKS_OPEN
-                ? g_config.term.w/2
-                : g_config.term.w/2;
-
+        w = g_config.term.w;
+        h = g_config.term.h;
+        draw_end = ctx->state & STATE_TRACKS_OPEN ? w/2 : w;
         playlists = &ctx->lib->playlists;
         v = border_info(ctx);
 
@@ -107,7 +108,7 @@ draw_playlist_selector(const player_context *ctx)
                 n = name->len;
 
                 if (n >= draw_end)
-                        printf("%.*s...", (int)n-4, name->chars);
+                        printf("%.*s...", (int)(draw_end-n-4), name->chars);
                 else
                         printf("%s", playlists->data[i].name.chars);
 
@@ -128,7 +129,7 @@ run_player(library *lib)
 
         while (1) {
                 draw_borders(&ctx);
-                draw_playlist_selector(&ctx);
+                draw_playlists(&ctx);
 
                 break;
         }
