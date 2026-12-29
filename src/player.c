@@ -452,6 +452,10 @@ draw_info(const player_context *ctx)
         const char *artist;
         const char *genre;
         const char *path;
+        track_id id;
+
+        static const size_t PATH_TXT_PADDING = 4; // strlen("Path")
+        static const size_t ELLIPSIS_PADDING = 3; // strlen("...")
 
         if (!(ctx->state & STATE_TRACK_INFO_OPEN))
                 return;
@@ -465,18 +469,19 @@ draw_info(const player_context *ctx)
         artist = t->artist.len > 0 ? t->artist.chars : "<unknown>";
         genre = t->genre.len > 0   ? t->genre.chars  : "<unknown>";
         path = t->path.len > 0     ? t->path.chars   : "<unknown>";
+        id = t->id;
 
         gotoxy(v.x0, v.y0);
 
         printf("Title: %s", title);   gotoxy(v.x0, v.y0+1);
         printf("Artist: %s", artist); gotoxy(v.x0, v.y0+2);
         printf("Genre: %s", genre);   gotoxy(v.x0, v.y0+3);
-        //printf("Path: *%s", path);     gotoxy(v.x0, v.y0+4);
         if (v.x0 + t->path.len > v.x1)
-                printf("Path: %.*s...", (int)v.x1-v.x0 - 4 - strlen("Path"), path);
+                printf("Path: %.*s...", (int)v.x1-v.x0 - PATH_TXT_PADDING - ELLIPSIS_PADDING - 1, path);
         else
                 printf("Path: %s", path);
         gotoxy(v.x0, v.y0+4);
+        printf("ID: %d", id);
 
         FLUSH;
 }
