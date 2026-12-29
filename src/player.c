@@ -2,6 +2,7 @@
 #include "player.h"
 #include "term.h"
 #include "global.h"
+#include "colors.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -140,10 +141,16 @@ draw_playlists(const player_context *ctx)
                 name = &playlists->data[i].name;
                 n = name->len;
 
+                if (i == ctx->playlist.i)
+                        printf(INVERT);
+
                 if (n >= draw_end)
                         printf("%.*s...", (int)(draw_end-n-4), name->chars);
                 else
                         printf("%s", playlists->data[i].name.chars);
+
+                if (i == ctx->playlist.i)
+                        printf(RESET);
 
                 gotoxy(v.x0, v.y0+i+1);
         }
@@ -169,14 +176,19 @@ up(player_context *ctx)
                 DECREMENT_TRACK_INDEX(*ctx);
 }
 
-static void
-handle_input(player_context *ctx)
+static int
+process_input(player_context *ctx)
 {
         char ch;
 
         switch (get_input(&ch)) {
         case INPUT_TYPE_NORMAL:
-                break;
+                if (ch == 'q')
+                        return 0;
+                else if (ch == 'j')
+                        down(ctx);
+                else if (ch == 'k')
+                        up(ctx);
         case INPUT_TYPE_CTRL: {
                 if (ch == CTRL_N)
                         down(ctx);
@@ -186,6 +198,8 @@ handle_input(player_context *ctx)
         default:
                 break;
         }
+
+        return 1;
 }
 
 void
@@ -205,8 +219,7 @@ run_player(library *lib)
                 draw_borders(&ctx);
                 draw_playlists(&ctx);
 
-                handle_input(&ctx);
-
-                break;
+                if (!process_input(&ctx))
+                        break;
         }
 }

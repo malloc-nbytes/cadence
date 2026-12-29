@@ -49,7 +49,6 @@ main(void)
         init_library(&lib);
 
         run_player(&lib);
-        getchar();
 
         library_destroy(&lib);
 
