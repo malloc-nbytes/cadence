@@ -390,8 +390,8 @@ choose(player_context *ctx)
 static void
 pane_right(player_context *ctx)
 {
-        if (ctx->state != (STATE_PLAYLIST_OPEN | STATE_TRACKS_OPEN))
-                return;
+        /* if (ctx->state != (STATE_PLAYLIST_OPEN | STATE_TRACKS_OPEN)) */
+        /*         return; */
 
         if (ctx->pane == PANE_PLAYLISTS)
                 choose(ctx);
