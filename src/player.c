@@ -539,17 +539,13 @@ choose(player_context *ctx)
                 const playlist *pl;
                 track *trak;
 
-                clear_pane(ctx, PANE_INFO);
-
                 pl = ctx->current.playlist.actual;
-
-                if (!pl || pl->i >= pl->tracks.len)
-                        return;
-
                 trak = pl->tracks.data[pl->i];
 
                 ctx->current.track.id = trak->id;
                 ctx->current.track.actual = trak;
+
+                clear_pane(ctx, PANE_INFO);
 
                 ctx->state |= STATE_TRACK_INFO_OPEN;
 
