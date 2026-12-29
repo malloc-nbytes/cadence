@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <poll.h>
 #include <unistd.h>
+#include <string.h>
 
 #define INCREMENT_TRACK_INDEX(ctx) \
         do { \
@@ -36,8 +37,11 @@
                         --(ctx).current.playlist.i; \
         } while (0)
 
-#define PANE_PLAYLISTS 1
-#define PANE_TRACKS    2
+#define PANE_PLAYLISTS  1
+#define PANE_TRACKS     2
+#define PANE_VISUALIZER 3
+#define PANE_HISTORY    4
+#define PANE_INFO       5
 
 typedef uint32_t pane_t;
 
@@ -83,6 +87,7 @@ pane_dims(const player_context *ctx,
 
         if ((ctx->state & STATE_NONE) || !ctx->state)
                 return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
+
         if (pane == PANE_PLAYLISTS) {
                 if (!(ctx->state & STATE_TRACKS_OPEN))
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
@@ -90,6 +95,7 @@ pane_dims(const player_context *ctx,
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = (w-2)/2, .y1 = h-1, };
                 assert(!"unhandled state");
         }
+
         if (pane == PANE_TRACKS) {
                 if (!(ctx->state & STATE_PLAYLIST_OPEN))
                         return (vec4) { .x0 = 2, .y0 = 1, .x1 = w-2, .y1 = h-1, };
@@ -98,7 +104,22 @@ pane_dims(const player_context *ctx,
                 assert(!"unhandled state");
         }
 
-        assert(!"unhandled state");
+        if (pane == PANE_VISUALIZER) {
+                // Can only be opened if everything else is opened, so no checking needed.
+                return (vec4) { .x0 = 2, .y0 = h/2 + 1, .x1 = w/2 - 2, .y1 = h-1 };
+        }
+
+        if (pane == PANE_HISTORY) {
+                // Can only be opened if everything else is opened, so no checking needed.
+                return (vec4) { .x0 = w/2 + 2, .y0 = h/2 + 1, .x1 = w/2 + (w/2/2) - 2, .y1 = h-1 };
+        }
+
+        if (pane == PANE_INFO) {
+                // Can only be opened if everything else is opened, so no checking needed.
+                return (vec4) { .x0 = w/2 + (w/2/2) + 2, .y0 = h/2 + 1, .x1 = w-2, .y1 = h-1 };
+        }
+
+        assert(!"unhandled pane");
 }
 
 static int
@@ -259,12 +280,22 @@ clear_pane(const player_context *ctx,
 {
         vec4 v;
 
+        v = pane_dims(ctx, pane);
+
         if (pane == PANE_PLAYLISTS) {
                 assert(!"unimplemented");
         } else if (pane == PANE_TRACKS) {
                 if (!(ctx->state & STATE_TRACKS_OPEN))
                         return;
                 v = pane_dims(ctx, pane);
+                for (size_t i = v.y0; i < v.y1; ++i) {
+                        gotoxy(v.x0, i);
+                        for (size_t j = v.x0; j < v.x1; ++j)
+                                putchar(' ');
+                }
+        } else if (pane == PANE_INFO) {
+                if (!(ctx->state & STATE_TRACK_INFO_OPEN))
+                        return;
                 for (size_t i = v.y0; i < v.y1; ++i) {
                         gotoxy(v.x0, i);
                         for (size_t j = v.x0; j < v.x1; ++j)
@@ -395,10 +426,57 @@ draw_playlists(const player_context *ctx)
 }
 
 static void
-draw_info(const player_context *ctx)
+draw_visualizer(const player_context *ctx)
 {
         (void)ctx;
         assert(!"unimplemented");
+
+        FLUSH;
+}
+
+static void
+draw_history(const player_context *ctx)
+{
+        (void)ctx;
+        assert(!"unimplemented");
+
+        FLUSH;
+}
+
+static void
+draw_info(const player_context *ctx)
+{
+        vec4 v;
+        const track *t;
+        const char *title;
+        const char *artist;
+        const char *genre;
+        const char *path;
+
+        if (!(ctx->state & STATE_TRACK_INFO_OPEN))
+                return;
+
+        v = pane_dims(ctx, PANE_INFO);
+        t = ctx->current.track.actual;
+
+        assert(t);
+
+        title = t->title.len > 0   ? t->title.chars  : "<unknown>";
+        artist = t->artist.len > 0 ? t->artist.chars : "<unknown>";
+        genre = t->genre.len > 0   ? t->genre.chars  : "<unknown>";
+        path = t->path.len > 0     ? t->path.chars   : "<unknown>";
+
+        gotoxy(v.x0, v.y0);
+
+        printf("Title: %s", title);   gotoxy(v.x0, v.y0+1);
+        printf("Artist: %s", artist); gotoxy(v.x0, v.y0+2);
+        printf("Genre: %s", genre);   gotoxy(v.x0, v.y0+3);
+        //printf("Path: *%s", path);     gotoxy(v.x0, v.y0+4);
+        if (v.x0 + t->path.len > v.x1)
+                printf("Path: %.*s...", (int)v.x1-v.x0 - 4 - strlen("Path"), path);
+        else
+                printf("Path: %s", path);
+        gotoxy(v.x0, v.y0+4);
 
         FLUSH;
 }
@@ -431,7 +509,9 @@ choose(player_context *ctx)
                 ctx->current.playlist.actual = &ctx->lib->playlists.data[ctx->current.playlist.i];
         } else if (ctx->pane == PANE_TRACKS) {
                 const playlist *pl;
-                const track *trak;
+                track *trak;
+
+                clear_pane(ctx, PANE_INFO);
 
                 pl = ctx->current.playlist.actual;
 
@@ -441,6 +521,7 @@ choose(player_context *ctx)
                 trak = pl->tracks.data[pl->i];
 
                 ctx->current.track.id = trak->id;
+                ctx->current.track.actual = trak;
 
                 ctx->state |= STATE_TRACK_INFO_OPEN;
 
@@ -543,7 +624,9 @@ run_player(library *lib)
                 draw_borders(&ctx);
                 draw_playlists(&ctx);
                 draw_tracks(&ctx);
-                //draw_info(&ctx);
+                //draw_visualizer(&ctx);
+                //draw_history(&ctx);
+                draw_info(&ctx);
 
                 if (poll(&pfd, 1, 16) > 0 && (pfd.revents && POLLIN)) {
                         if (!process_input(&ctx))
