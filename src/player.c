@@ -3,6 +3,7 @@
 #include "term.h"
 #include "global.h"
 #include "colors.h"
+#include "audio.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -52,6 +53,7 @@ typedef struct {
                 size_t i;
                 playlist *current;
         } playlist;
+        playback audio;
 } player_context;
 
 typedef struct {
@@ -370,7 +372,15 @@ run_player(library *lib)
                         .i = 0,
                         .current = NULL,
                 },
+                .audio = (playback) {
+                        .engine = (ma_engine) {},
+                        .sound = (ma_sound) {},
+                        .current = NULL,
+                        .duration = 0.f,
+                },
         };
+
+        ma_engine_init(NULL, &ctx.audio.engine);
 
         while (1) {
                 draw_borders(&ctx);
@@ -380,4 +390,6 @@ run_player(library *lib)
                 if (!process_input(&ctx))
                         break;
         }
+
+        ma_engine_uninit(&ctx.audio.engine);
 }

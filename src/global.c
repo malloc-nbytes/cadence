@@ -9,16 +9,10 @@ struct {
                 size_t h;
                 struct termios old;
         } term;
-        struct {
-                ma_engine engine;
-        } audio;
 } g_config = {
         .term = {
                 .w = 0,
                 .h = 0,
                 .old = {0},
-        },
-        .audio = {
-                .engine = (ma_engine){},
         },
 };
