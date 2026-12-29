@@ -4,8 +4,11 @@
 #include "global.h"
 #include "colors.h"
 #include "audio.h"
+#include "logos.h"
 
 #include <assert.h>
+#include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <poll.h>
@@ -61,6 +64,13 @@ typedef struct {
 ARRAY_DEFINE(histent, histent_ar);
 
 typedef struct {
+        atomic_uint level;
+        float trail[32];
+        float ripple;
+        float phase;
+} visualizer;
+
+typedef struct {
         library *lib;
         player_state state;
         pane_t pane;
@@ -76,6 +86,7 @@ typedef struct {
         } current;
         histent_ar history;
         playback audio;
+        visualizer vis;
 } player_context;
 
 typedef struct {
@@ -432,11 +443,111 @@ draw_playlists(const player_context *ctx)
                 printf(RESET);
 }
 
+/* Publish only the stereo block's mean power from the audio thread. */
 static void
-draw_visualizer(const player_context *ctx)
+capture_level(void *userdata, float *frames, ma_uint64 count)
 {
-        (void)ctx;
-        assert(!"unimplemented");
+        visualizer *vis = userdata;
+        float power = 0.f;
+
+        if (!count)
+                return;
+        for (ma_uint64 i = 0; i < count * 2; ++i)
+                power += frames[i] * frames[i];
+        power /= 2.f * (float)count;
+        atomic_store_explicit(&vis->level, (unsigned)(fminf(power, 1.f) * 1000000.f),
+                              memory_order_relaxed);
+}
+
+static void
+draw_visualizer(player_context *ctx)
+{
+        static const float full_scale_rms = .60f;
+        static const float ripple_threshold = .60f;
+        const size_t rows = sizeof(logo_thorn) / sizeof(logo_thorn[0]);
+        visualizer *vis = &ctx->vis;
+        const size_t steps = sizeof(vis->trail) / sizeof(vis->trail[0]);
+        size_t w, h, left, top, width = 0;
+        float level, depth;
+        vec4 v;
+
+        if (!(ctx->state & STATE_TRACK_INFO_OPEN) || g_config.term.w < 8)
+                return;
+        v = pane_dims(ctx, PANE_VISUALIZER);
+        if (v.y1 < v.y0)
+                return;
+        w = v.x1 - v.x0 + 1;
+        h = v.y1 - v.y0 + 1;
+        for (size_t i = 0; i < rows; ++i) {
+                if (strlen(logo_thorn[i]) > width)
+                        width = strlen(logo_thorn[i]);
+        }
+        level = sqrtf((float)atomic_load_explicit(&vis->level, memory_order_relaxed) / 1000000.f);
+        memmove(vis->trail+1, vis->trail, (steps-1) * sizeof(float));
+        vis->trail[0] = fmaxf(fminf(level / full_scale_rms, 1.f), vis->trail[1] * .82f);
+
+        if (w < width + 8 || h < rows + 4) {
+                // Scroll recent levels from right to left.
+                fputs(CYAN, stdout);
+                for (size_t y = 0; y < h; ++y) {
+                        gotoxy(v.x0, v.y0+y);
+                        for (size_t x = 0; x < w; ++x) {
+                                size_t index = (w-1-x) * steps / w;
+                                float height = vis->trail[index] * (float)h;
+
+                                putchar(height >= (float)(h-y) - .5f ? '#' : ' ');
+                        }
+                }
+                fputs(RESET, stdout);
+                return;
+        }
+
+        left = (w-width)/2;
+        top = (h-rows)/2;
+
+        // Loud passages ripple gently; a sudden hit adds a short, stronger kick.
+        vis->ripple *= .8f;
+        if (level > ripple_threshold) {
+                float attack = fmaxf(0.f, vis->trail[0] - vis->trail[1]);
+                float drive = (level - ripple_threshold) / (full_scale_rms - ripple_threshold);
+
+                vis->ripple = fmaxf(vis->ripple, fminf(2.f, drive + 3.f * attack));
+        }
+        vis->phase = fmodf(vis->phase + .65f, 6.2831853f);
+
+        // Mirror the waveform around the logo. One row spans about two columns.
+        depth = fminf((float)left, 2.f * (float)top);
+        for (size_t y = 0; y < h; ++y) {
+                float dy = fabsf(2.f * (float)y + 1.f - (float)(2*top+rows));
+                size_t logo_x = left;
+
+                if (y >= top && y < top+rows && vis->ripple >= .5f) {
+                        float wave = sinf(.72f * (float)(y-top) - vis->phase);
+                        logo_x = (size_t)((long)left + lroundf(vis->ripple * wave));
+                }
+
+                gotoxy(v.x0, v.y0+y);
+                fputs(CYAN, stdout);
+                for (size_t x = 0; x < w; ++x) {
+                        float dx, distance, angle, radius;
+                        size_t index;
+
+                        if (x == logo_x && y >= top && y < top+rows) {
+                                printf(RESET BOLD "%-*s" RESET CYAN, (int)width, logo_thorn[y-top]);
+                                x += width-1;
+                                continue;
+                        }
+                        dx = fabsf((float)x + .5f - (float)left - (float)width/2.f);
+                        distance = hypotf(fmaxf(0.f, dx-(float)width/2.f+4.f),
+                                          fmaxf(0.f, dy-(float)rows+4.f)) - 4.f;
+                        angle = atan2f(dx/(float)width, dy/(2.f*(float)rows));
+                        index = (size_t)(angle * (2.f / 3.141593f) * (float)(steps-1));
+                        radius = 1.f + (depth-1.f) * (.35f*vis->trail[0] + .65f*vis->trail[index]);
+                        putchar(distance > radius ? ' ' : distance < 1.1f ? '.' :
+                                distance > radius-1.5f ? '#' : '+');
+                }
+                fputs(RESET, stdout);
+        }
 }
 
 static void
@@ -649,13 +760,26 @@ run_player(library *lib)
                 .events = POLLIN,
         };
 
-        ma_engine_init(NULL, &ctx.audio.engine);
+        ma_engine_config config = ma_engine_config_init();
+        size_t w, h;
+
+        config.channels = 2;
+        config.onProcess = capture_level;
+        config.pProcessUserData = &ctx.vis;
+        if (ma_engine_init(&config, &ctx.audio.engine) != MA_SUCCESS)
+                return;
 
         while (1) {
+                if (get_terminal_xy(&w, &h) && w >= 8 && h >= 3 && h < SIZE_MAX &&
+                    (w != g_config.term.w || h != g_config.term.h)) {
+                        g_config.term.w = w;
+                        g_config.term.h = h;
+                        clear_terminal();
+                }
                 draw_borders(&ctx);
                 draw_playlists(&ctx);
                 draw_tracks(&ctx);
-                //draw_visualizer(&ctx);
+                draw_visualizer(&ctx);
                 draw_history(&ctx);
                 draw_info(&ctx);
 
@@ -667,5 +791,7 @@ run_player(library *lib)
                 }
         }
 
+        if (ctx.audio.current)
+                ma_sound_uninit(&ctx.audio.sound);
         ma_engine_uninit(&ctx.audio.engine);
 }
