@@ -24,6 +24,7 @@ free_completions(char ***ar, size_t *n)
 
 char *
 input_in_minibuffer(const char     *prompt,
+                    int             space_acts_as_tab,
                     const ccstr_ar *ac)
 {
         str res;
@@ -89,6 +90,7 @@ input_in_minibuffer(const char     *prompt,
                 gotoxy(prompt_n + cx, g_config.term.h);
                 FLUSH;
                 char ch;
+
                 switch (get_input(&ch)) {
                 case INPUT_TYPE_NORMAL: {
                         if (ENTER(ch)) {
@@ -100,7 +102,14 @@ input_in_minibuffer(const char     *prompt,
                                 free_completions(&completions, &completions_n);
                                 goto done;
                         }
-                        if (BACKSPACE(ch)) {
+                        if (ch == ' ' && space_acts_as_tab) {
+                                if (!ac || completions_n == 0)
+                                        break;
+                                str_overwrite(&res, completions[completions_i]);
+                                cx = res.len;
+                                completions_i = 0;
+                        }
+                        else if (BACKSPACE(ch)) {
                                 if (cx == 0)
                                         break;
                                 str_rm(&res, --cx);

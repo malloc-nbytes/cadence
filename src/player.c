@@ -5,6 +5,35 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
+
+#define INCREMENT_TRACK_INDEX(ctx) \
+        do { \
+                if (!((ctx).lib->playlists.data[(ctx).playlist.i].i \
+                      >= (ctx).lib->playlists.data[(ctx).playlist.i].tracks.len)) \
+                        ++(ctx).lib->playlists.data[(ctx).playlist.i].i; \
+        } while (0)
+
+#define DECREMENT_TRACK_INDEX(ctx) \
+        do { \
+                if (!((ctx).lib->playlists.data[(ctx).playlist.i].i == 0)) \
+                        --(ctx).lib->playlists.data[(ctx).playlist.i].i;  \
+        } while (0)
+
+#define INCREMENT_PLAYLIST_INDEX(ctx) \
+        do { \
+                if (!((ctx).playlist.i >= (ctx).lib->playlists.len-1))  \
+                        ++(ctx).playlist.i; \
+        } while (0)
+
+#define DECREMENT_PLAYLIST_INDEX(ctx) \
+        do { \
+                if (!((ctx).playlist.i == 0)) \
+                        --(ctx).playlist.i; \
+        } while (0)
+
+#define WINDOW_SELECTED_PLAYLIST 1
+#define WINDOW_SELECTED_TRACKS   2
 
 typedef enum {
         STATE_NONE              = 1 << 0,
@@ -17,7 +46,11 @@ typedef enum {
 typedef struct {
         library *lib;
         player_state state;
-        playlist *current;
+        uint32_t selected_window;
+        struct {
+                size_t i;
+                playlist *current;
+        } playlist;
 } player_context;
 
 typedef struct {
@@ -118,18 +151,61 @@ draw_playlists(const player_context *ctx)
         FLUSH;
 }
 
+static void
+down(player_context *ctx)
+{
+        if (ctx->selected_window == WINDOW_SELECTED_PLAYLIST)
+                INCREMENT_PLAYLIST_INDEX(*ctx);
+        else if (ctx->selected_window == WINDOW_SELECTED_TRACKS)
+                INCREMENT_TRACK_INDEX(*ctx);
+}
+
+static void
+up(player_context *ctx)
+{
+        if (ctx->selected_window == WINDOW_SELECTED_PLAYLIST)
+                DECREMENT_PLAYLIST_INDEX(*ctx);
+        else if (ctx->selected_window == WINDOW_SELECTED_TRACKS)
+                DECREMENT_TRACK_INDEX(*ctx);
+}
+
+static void
+handle_input(player_context *ctx)
+{
+        char ch;
+
+        switch (get_input(&ch)) {
+        case INPUT_TYPE_NORMAL:
+                break;
+        case INPUT_TYPE_CTRL: {
+                if (ch == CTRL_N)
+                        down(ctx);
+                else if (ch == CTRL_P)
+                        up(ctx);
+        } break;
+        default:
+                break;
+        }
+}
+
 void
 run_player(library *lib)
 {
         player_context ctx = (player_context) {
                 .lib = lib,
                 .state = STATE_NONE,
-                .current = NULL,
+                .selected_window = WINDOW_SELECTED_PLAYLIST,
+                .playlist = {
+                        .i = 0,
+                        .current = NULL,
+                },
         };
 
         while (1) {
                 draw_borders(&ctx);
                 draw_playlists(&ctx);
+
+                handle_input(&ctx);
 
                 break;
         }

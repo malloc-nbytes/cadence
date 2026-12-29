@@ -5,6 +5,8 @@
 #include "array.h"
 #include "str.h"
 
+#include <stddef.h>
+
 typedef uint64_t track_id;
 
 ARRAY_DEFINE(track_id, track_id_ar);
@@ -24,6 +26,7 @@ ARRAY_DEFINE(track *, trackp_ar);
 typedef struct {
         str name;
         trackp_ar tracks; // borrowed
+        size_t i; // currently selected from player
 } playlist;
 
 ARRAY_DEFINE(playlist, playlist_ar);
