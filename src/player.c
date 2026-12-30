@@ -212,7 +212,7 @@ set_volume(player_context *ctx,
 
 static int
 play_track(player_context *ctx,
-           const track    *trak)
+           track          *trak)
 {
         ma_result result;
 
@@ -240,6 +240,8 @@ play_track(player_context *ctx,
         }
 
         ctx->audio.current = trak;
+        ctx->current.track.id = trak->id;
+        ctx->current.track.actual = trak;
         ctx->audio.duration = track_duration(&ctx->audio);
 
         if (ctx->audio.duration <= 0.f)
@@ -880,8 +882,6 @@ start_track(player_context *ctx, playlist *pl, size_t index)
         if (!play_track(ctx, trak))
                 return;
 
-        ctx->current.track.id = trak->id;
-        ctx->current.track.actual = trak;
         ctx->state |= STATE_TRACK_INFO_OPEN;
         array_append(ctx->history, ((histent) {
                 .track = trak,
@@ -933,13 +933,33 @@ shuffle_next(index_ar *bag, size_t current, size_t n)
         return next;
 }
 
-void
-player_update(player_context *ctx)
+static void
+previous_track(player_context *ctx)
+{
+        histent previous;
+
+        if (!ctx->audio.current)
+                return;
+        if (ctx->history.len < 2 || track_position(&ctx->audio) >= 3.f) {
+                ma_sound_seek_to_pcm_frame(&ctx->audio.sound, 0);
+                return;
+        }
+
+        previous = ctx->history.data[ctx->history.len-2];
+        if (play_track(ctx, previous.track)) {
+                --ctx->history.len;
+                // History can take us back to a different playlist.
+                array_free(ctx->shuffle);
+        }
+}
+
+static void
+next_track(player_context *ctx)
 {
         histent last;
         size_t n;
 
-        if (!ctx || !ctx->audio.current || !ma_sound_at_end(&ctx->audio.sound))
+        if (!ctx->audio.current)
                 return;
 
         // The user may be browsing a different playlist.
@@ -949,10 +969,20 @@ player_update(player_context *ctx)
                 return;
         if (ctx->mode == NEXT_TRACK_MODE_SHUFFLE)
                 start_track(ctx, last.pl, shuffle_next(&ctx->shuffle, last.index, n));
-        else if (ctx->mode == NEXT_TRACK_MODE_LOOP)
-                start_track(ctx, last.pl, last.index);
         else
                 start_track(ctx, last.pl, (last.index+1) % n);
+}
+
+void
+player_update(player_context *ctx)
+{
+        if (!ctx || !ctx->audio.current || !ma_sound_at_end(&ctx->audio.sound))
+                return;
+
+        if (ctx->mode == NEXT_TRACK_MODE_LOOP)
+                ma_sound_start(&ctx->audio.sound);
+        else
+                next_track(ctx);
 }
 
 static void
@@ -1031,6 +1061,10 @@ player_input(player_context *ctx)
                         player_toggle_playback(ctx);
                 else if (ch == 'a')
                         cycle_mode(ctx);
+                else if (ch == ',' || ch == '<')
+                        previous_track(ctx);
+                else if (ch == '.' || ch == '>')
+                        next_track(ctx);
                 else if (ch == 'j')
                         down(ctx);
                 else if (ch == 'k')
