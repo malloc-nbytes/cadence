@@ -577,10 +577,11 @@ static void
 draw_visualizer(player_context *ctx, vec4 v)
 {
         static const float full_scale_rms = .60f;
-        static const float ripple_threshold = .60f;
+        static const float ripple_threshold = .20f;
         const size_t rows = sizeof(logo_thorn) / sizeof(logo_thorn[0]);
         visualizer *vis = &ctx->vis;
         const size_t steps = sizeof(vis->trail) / sizeof(vis->trail[0]);
+        const int paused = player_is_paused(ctx);
         size_t w, h, left, top, width = 0;
         float level, depth;
 
@@ -592,15 +593,23 @@ draw_visualizer(player_context *ctx, vec4 v)
                 if (strlen(logo_thorn[i]) > width)
                         width = strlen(logo_thorn[i]);
         }
-        level = sqrtf((float)atomic_load_explicit(&vis->level, memory_order_relaxed) / 1000000.f);
+
+        if (paused) {
+                fputs(GRAY DIM, stdout);
+                level = 0.f;
+        } else {
+                level = sqrtf((float)atomic_load_explicit(&vis->level, memory_order_relaxed) / 1000000.f);
+        }
         memmove(vis->trail+1, vis->trail, (steps-1) * sizeof(float));
         vis->trail[0] = fmaxf(fminf(level / full_scale_rms, 1.f), vis->trail[1] * .82f);
+        vis->ripple *= .8f;
 
         if (w < width + 8 || h < rows + 4) {
-                // Scroll recent levels from right to left.
+                // scroll recent levels from right to left
                 for (size_t y = 0; y < h; ++y) {
                         gotoxy(v.x0, v.y0+y);
-                        fputs(y < h/5 ? YELLOW : y < h/2 ? MAGENTA : CYAN, stdout);
+                        if (!paused)
+                                fputs(y < h/5 ? YELLOW : y < h/2 ? MAGENTA : CYAN, stdout);
                         for (size_t x = 0; x < w; ++x) {
                                 size_t index = (w-1-x) * steps / w;
                                 float height = vis->trail[index] * (float)h;
@@ -615,8 +624,7 @@ draw_visualizer(player_context *ctx, vec4 v)
         left = (w-width)/2;
         top = (h-rows)/2;
 
-        // Loud passages ripple gently; a sudden hit adds a short, stronger kick.
-        vis->ripple *= .8f;
+        // loud passages ripple gently; a sudden hit adds a short, stronger kick
         if (level > ripple_threshold) {
                 float attack = fmaxf(0.f, vis->trail[0] - vis->trail[1]);
                 float drive = (level - ripple_threshold) / fmaxf(.01f, full_scale_rms - ripple_threshold);
@@ -625,7 +633,7 @@ draw_visualizer(player_context *ctx, vec4 v)
         }
         vis->phase = fmodf(vis->phase + .65f, 6.2831853f);
 
-        // Mirror the waveform around the logo. One row spans about two columns.
+        // mirror the waveform around the logo. One row spans about two columns
         depth = fminf((float)left, 2.f * (float)top);
         for (size_t y = 0; y < h; ++y) {
                 float dy = fabsf(2.f * (float)y + 1.f - (float)(2*top+rows));
@@ -644,7 +652,10 @@ draw_visualizer(player_context *ctx, vec4 v)
                         int glyph;
 
                         if (x == logo_x && y >= top && y < top+rows) {
-                                printf(RESET BOLD "%-*s" RESET, (int)width, logo_thorn[y-top]);
+                                if (paused)
+                                        printf("%-*s", (int)width, logo_thorn[y-top]);
+                                else
+                                        printf(RESET BOLD "%-*s" RESET, (int)width, logo_thorn[y-top]);
                                 previous = 0;
                                 x += width-1;
                                 continue;
@@ -657,14 +668,14 @@ draw_visualizer(player_context *ctx, vec4 v)
                         radius = 1.f + (depth-1.f) * (.35f*vis->trail[0] + .65f*vis->trail[index]);
                         glyph = distance > radius ? ' ' : distance < 1.1f ? '.' :
                                 distance > radius-1.5f ? '#' : '+';
-                        if (glyph != ' ' && glyph != previous) {
+                        if (!paused && glyph != ' ' && glyph != previous) {
                                 fputs(glyph == '.' ? CYAN : glyph == '+' ? MAGENTA : YELLOW, stdout);
                                 previous = glyph;
                         }
                         putchar(glyph);
                 }
-                fputs(RESET, stdout);
         }
+        fputs(RESET, stdout);
 }
 
 static void
@@ -911,7 +922,7 @@ player_input(player_context *ctx)
                 if (ch == 'q')
                         return 0;
                 else if (ch == ' ')
-                        toggle_playback(&ctx->audio);
+                        player_toggle_playback(ctx);
                 else if (ch == 'j')
                         down(ctx);
                 else if (ch == 'k')
@@ -995,10 +1006,24 @@ player_destroy(player_context *ctx)
         free(ctx);
 }
 
+void
+player_toggle_playback(player_context *ctx)
+{
+        if (ctx)
+                toggle_playback(&ctx->audio);
+}
+
 int
 player_is_playing(const player_context *ctx)
 {
         return ctx && ctx->audio.current && ma_sound_is_playing(&ctx->audio.sound);
+}
+
+int
+player_is_paused(const player_context *ctx)
+{
+        return ctx && ctx->audio.current && !player_is_playing(ctx) &&
+               !ma_sound_at_end(&ctx->audio.sound);
 }
 
 void

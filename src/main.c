@@ -6,6 +6,7 @@
 #include "library.h"
 #include "player.h"
 #include "logos.h"
+#include "colors.h"
 
 #include <errno.h>
 #include <locale.h>
@@ -45,9 +46,9 @@ init(void)
 }
 
 static void
-draw_menu(player_context *player, int playing)
+draw_menu(player_context *player, int show_visualizer)
 {
-        static const char hint[] = "type / to enter a command, [p] for playlists, or [q] to quit";
+        static const char hint[] = "[/] command   [p] playlists   [Space] play/pause   [q] quit";
         size_t w = g_config.term.w;
         size_t h = g_config.term.h;
         size_t rows = sizeof(CADENCE_LOGO) / sizeof(CADENCE_LOGO[0]);
@@ -59,16 +60,18 @@ draw_menu(player_context *player, int playing)
                         width = strlen(CADENCE_LOGO[i]);
         }
 
-        if (playing && h >= 2) {
+        if (show_visualizer && h >= 2) {
                 draw_menu_visualizer(player);
                 y = h-1;
         } else if (w >= width && h >= rows + 2) {
+                printf(GRAY DIM);
                 y = (h - rows - 2) / 2;
                 for (size_t i = 0; i < rows; ++i) {
                         gotoxy((w - width) / 2, y++);
                         fputs(CADENCE_LOGO[i], stdout);
                 }
                 ++y;
+                printf(RESET);
         } else if (w >= 7 && h >= 3) {
                 gotoxy((w - 7) / 2, y - 1);
                 fputs("CADENCE", stdout);
@@ -87,7 +90,7 @@ main_menu(void)
         struct pollfd pfd = { .fd = STDIN_FILENO, .events = POLLIN };
         size_t w, h;
         int in_player = 0, redraw = 1, animated = 0;
-        int playing, ready;
+        int show_visualizer, ready;
         char ch;
         char *command;
         int playlists;
@@ -100,17 +103,17 @@ main_menu(void)
                         g_config.term.h = h;
                         redraw = 1;
                 }
-                playing = player_is_playing(player);
-                if (redraw || (!in_player && animated != playing))
+                show_visualizer = player_is_playing(player) || player_is_paused(player);
+                if (redraw || (!in_player && animated != show_visualizer))
                         clear_terminal();
                 if (in_player)
                         draw_player(player);
-                else if (redraw || animated || playing)
-                        draw_menu(player, playing);
-                animated = playing;
+                else if (redraw || animated || show_visualizer)
+                        draw_menu(player, show_visualizer);
+                animated = show_visualizer;
                 redraw = 0;
 
-                ready = poll(&pfd, 1, in_player || playing ? 16 : 250);
+                ready = poll(&pfd, 1, in_player || show_visualizer ? 16 : 250);
                 if (!ready || (ready < 0 && errno == EINTR))
                         continue;
                 if (ready < 0 || !(pfd.revents & POLLIN))
@@ -120,7 +123,14 @@ main_menu(void)
                         redraw = !in_player;
                         continue;
                 }
-                if (get_input(&ch) != INPUT_TYPE_NORMAL || (ch != '/' && ch != 'p' && ch != 'q'))
+                if (get_input(&ch) != INPUT_TYPE_NORMAL)
+                        continue;
+
+                if (ch == ' ') {
+                        player_toggle_playback(player);
+                        continue;
+                }
+                if (ch != '/' && ch != 'p' && ch != 'q')
                         continue;
 
                 if (ch == 'q') {
