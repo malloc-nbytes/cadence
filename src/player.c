@@ -910,6 +910,8 @@ player_input(player_context *ctx)
         case INPUT_TYPE_NORMAL: {
                 if (ch == 'q')
                         return 0;
+                else if (ch == ' ')
+                        toggle_playback(&ctx->audio);
                 else if (ch == 'j')
                         down(ctx);
                 else if (ch == 'k')
@@ -924,6 +926,12 @@ player_input(player_context *ctx)
                         set_volume(ctx, ctx->volume-VOLUME_STEP);
                 else if (ch == '+' || ch == '=')
                         set_volume(ctx, ctx->volume+VOLUME_STEP);
+        } break;
+        case INPUT_TYPE_ALT: {
+                if (ch == 'f')
+                        seek_relative(&ctx->audio, 5.f);
+                else if (ch == 'b')
+                        seek_relative(&ctx->audio, -5.f);
         } break;
         case INPUT_TYPE_CTRL: {
                 if (ch == CTRL_N)
