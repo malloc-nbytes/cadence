@@ -103,6 +103,7 @@ main_menu(void)
                         g_config.term.h = h;
                         redraw = 1;
                 }
+                player_update(player);
                 show_visualizer = player_is_playing(player) || player_is_paused(player);
                 if (redraw || (!in_player && animated != show_visualizer))
                         clear_terminal();
@@ -149,7 +150,7 @@ main_menu(void)
                 if (quit)
                         break;
                 if ((playlists || ch == 'p') && !player) {
-                        player = player_create(&lib);
+                        player = player_alloc(&lib);
                         if (player)
                                 init_library(&lib);
                 }

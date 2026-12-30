@@ -6,6 +6,9 @@
 #include "colors.h"
 #include "audio.h"
 #include "logos.h"
+#include "input.h"
+#include "commands.h"
+#include "editor.h"
 
 #include <assert.h>
 #include <math.h>
@@ -63,10 +66,11 @@ typedef enum {
 typedef struct {
         track *track;
         playlist *pl;
-        size_t pidx;
+        size_t index;
 } histent;
 
 ARRAY_DEFINE(histent, histent_ar);
+ARRAY_DEFINE(size_t, index_ar);
 
 typedef struct {
         atomic_uint level;
@@ -74,6 +78,12 @@ typedef struct {
         float ripple;
         float phase;
 } visualizer;
+
+typedef enum {
+        NEXT_TRACK_MODE_INORDER = 0,
+        NEXT_TRACK_MODE_SHUFFLE,
+        NEXT_TRACK_MODE_LOOP,
+} next_track_mode;
 
 struct player_context {
         library *lib;
@@ -97,6 +107,8 @@ struct player_context {
         playback audio;
         int volume;
         visualizer vis;
+        next_track_mode mode;
+        index_ar shuffle;
 };
 
 typedef struct {
@@ -114,7 +126,6 @@ pane_dims(const player_context *ctx,
 
         w = g_config.term.w;
         h = g_config.term.h;
-        /* h is the bottom border's row, not the terminal row count. */
         bottom = ctx->state & STATE_TRACK_INFO_OPEN ? h/2 : h;
 
         if ((ctx->state & STATE_NONE) || !ctx->state)
@@ -221,6 +232,7 @@ play_track(player_context *ctx,
         if (result != MA_SUCCESS)
                 return 0;
 
+        ma_sound_set_looping(&ctx->audio.sound, ctx->mode == NEXT_TRACK_MODE_LOOP);
         result = ma_sound_start(&ctx->audio.sound);
         if (result != MA_SUCCESS) {
                 ma_sound_uninit(&ctx->audio.sound);
@@ -557,7 +569,6 @@ draw_playlists(player_context *ctx)
                 printf(RESET);
 }
 
-/* Publish only the stereo block's mean power from the audio thread. */
 static void
 capture_level(void *userdata, float *frames, ma_uint64 count)
 {
@@ -578,9 +589,9 @@ draw_visualizer(player_context *ctx, vec4 v)
 {
         static const float full_scale_rms = .60f;
         static const float ripple_threshold = .20f;
-        const size_t rows = sizeof(logo_thorn) / sizeof(logo_thorn[0]);
+        const size_t rows = sizeof(logo_thorn)/sizeof(logo_thorn[0]);
         visualizer *vis = &ctx->vis;
-        const size_t steps = sizeof(vis->trail) / sizeof(vis->trail[0]);
+        const size_t steps = sizeof(vis->trail)/sizeof(vis->trail[0]);
         const int paused = player_is_paused(ctx);
         size_t w, h, left, top, width = 0;
         float level, depth;
@@ -624,7 +635,7 @@ draw_visualizer(player_context *ctx, vec4 v)
         left = (w-width)/2;
         top = (h-rows)/2;
 
-        // loud passages ripple gently; a sudden hit adds a short, stronger kick
+        // loud passages ripple gently. A sudden hit adds a short, stronger kick
         if (level > ripple_threshold) {
                 float attack = fmaxf(0.f, vis->trail[0] - vis->trail[1]);
                 float drive = (level - ripple_threshold) / fmaxf(.01f, full_scale_rms - ripple_threshold);
@@ -758,12 +769,18 @@ draw_info(const player_context *ctx)
 {
         vec4 v;
         const track *t;
+        static const char *const modes[] = {
+                [NEXT_TRACK_MODE_INORDER] = "In order",
+                [NEXT_TRACK_MODE_SHUFFLE] = "Shuffle",
+                [NEXT_TRACK_MODE_LOOP] = "Loop",
+        };
         static const char *const labels[] = {
                 "Title: ",
                 "Artist: ",
                 "Genre: ",
                 "Time: ",
                 "Vol: ",
+                "Mode: ",
                 "Path: ",
                 "ID: ",
         };
@@ -812,8 +829,9 @@ draw_info(const player_context *ctx)
         values[2] = t->genre.len ? t->genre.chars : "<unknown>";
         values[3] = duration;
         values[4] = volume;
-        values[5] = t->path.len ? t->path.chars : "<unknown>";
-        values[6] = id;
+        values[5] = modes[ctx->mode];
+        values[6] = t->path.len ? t->path.chars : "<unknown>";
+        values[7] = id;
 
         for (size_t i = 0; i < sizeof(labels)/sizeof(labels[0]) && v.y0+i < v.y1; ++i) {
                 size_t space;
@@ -852,6 +870,92 @@ up(player_context *ctx)
 }
 
 static void
+start_track(player_context *ctx, playlist *pl, size_t index)
+{
+        track *trak;
+
+        if (index >= pl->tracks.len)
+                return;
+        trak = pl->tracks.data[index];
+        if (!play_track(ctx, trak))
+                return;
+
+        ctx->current.track.id = trak->id;
+        ctx->current.track.actual = trak;
+        ctx->state |= STATE_TRACK_INFO_OPEN;
+        array_append(ctx->history, ((histent) {
+                .track = trak,
+                .pl = pl,
+                .index = index,
+        }));
+}
+
+static void
+cycle_mode(player_context *ctx)
+{
+        if (ctx->mode == NEXT_TRACK_MODE_LOOP)
+                ctx->mode = NEXT_TRACK_MODE_INORDER;
+        else
+                ++ctx->mode;
+
+        array_free(ctx->shuffle);
+        if (ctx->audio.current)
+                ma_sound_set_looping(&ctx->audio.sound, ctx->mode == NEXT_TRACK_MODE_LOOP);
+}
+
+static size_t
+shuffle_next(index_ar *bag, size_t current, size_t n)
+{
+        size_t choices, pick, next;
+
+        if (n == 1)
+                return 0;
+
+        if (!bag->len) {
+                // Count the playing track as the first pick of the first round.
+                int first = !bag->data;
+
+                for (size_t i = 0; i < n; ++i) {
+                        if (i != current)
+                                array_append(*bag, i);
+                }
+                choices = bag->len;
+                // In later rounds allow it again, but not as the first pick.
+                if (!first)
+                        array_append(*bag, current);
+        } else {
+                choices = bag->len;
+        }
+
+        pick = arc4random_uniform((uint32_t)choices);
+        next = bag->data[pick];
+        bag->data[pick] = bag->data[--bag->len];
+        return next;
+}
+
+void
+player_update(player_context *ctx)
+{
+        histent last;
+        size_t n;
+
+        if (!ctx || !ctx->audio.current || !ma_sound_at_end(&ctx->audio.sound))
+                return;
+
+        // The user may be browsing a different playlist.
+        last = ctx->history.data[ctx->history.len-1];
+        n = last.pl->tracks.len;
+        if (!n)
+                return;
+        if (ctx->mode == NEXT_TRACK_MODE_SHUFFLE)
+                start_track(ctx, last.pl, shuffle_next(&ctx->shuffle, last.index, n));
+        else if (ctx->mode == NEXT_TRACK_MODE_LOOP)
+                start_track(ctx, last.pl, last.index);
+        else
+                start_track(ctx, last.pl, (last.index+1) % n);
+}
+
+static void
 choose(player_context *ctx)
 {
         if (ctx->pane == PANE_PLAYLISTS) {
@@ -867,36 +971,16 @@ choose(player_context *ctx)
                 ctx->pane = PANE_TRACKS;
                 ctx->current.playlist.actual = pl;
         } else if (ctx->pane == PANE_TRACKS) {
-                const playlist *pl;
-                track *trak;
+                playlist *pl = ctx->current.playlist.actual;
 
-                pl = ctx->current.playlist.actual;
-                trak = pl->tracks.data[pl->i];
-
-                ctx->current.track.id = trak->id;
-                ctx->current.track.actual = trak;
-
-                clear_pane(ctx, PANE_INFO);
-
-                ctx->state |= STATE_TRACK_INFO_OPEN;
-
-                array_append(ctx->history, ((histent) {
-                        .track = trak,
-                        .pl = ctx->current.playlist.actual,
-                        .pidx = ctx->current.playlist.i,
-                }));
-
-                if (!play_track(ctx, trak))
-                        return; // TODO: error here
+                array_free(ctx->shuffle);
+                start_track(ctx, pl, pl->i);
         }
 }
 
 static void
 pane_right(player_context *ctx)
 {
-        /* if (ctx->state != (STATE_PLAYLIST_OPEN | STATE_TRACKS_OPEN)) */
-        /*         return; */
-
         if (ctx->pane == PANE_PLAYLISTS)
                 choose(ctx);
 
@@ -906,10 +990,32 @@ pane_right(player_context *ctx)
 static void
 pane_left(player_context *ctx)
 {
-        /* if (ctx->state != (STATE_PLAYLIST_OPEN | STATE_TRACKS_OPEN)) */
-        /*         return; */
-
         ctx->pane = PANE_PLAYLISTS;
+}
+
+static void
+new_playlist(player_context *ctx)
+{
+        (void)ctx;
+        (void)create_playlist(ctx->lib);
+}
+
+static void
+perform_command(player_context *ctx,
+                const char     *inp)
+{
+        if (!strcmp(inp, "new")) {
+                char *snd;
+
+                if (!(snd = input_in_minibuffer("/new ", 1, get_commands(COMMANDS_CONTEXT_PLAYER_NEW))))
+                        return;
+
+                if (!strcmp(snd, "playlist")) {
+                        new_playlist(ctx);
+                }
+
+                free(snd);
+        }
 }
 
 int
@@ -923,6 +1029,8 @@ player_input(player_context *ctx)
                         return 0;
                 else if (ch == ' ')
                         player_toggle_playback(ctx);
+                else if (ch == 'a')
+                        cycle_mode(ctx);
                 else if (ch == 'j')
                         down(ctx);
                 else if (ch == 'k')
@@ -937,6 +1045,16 @@ player_input(player_context *ctx)
                         set_volume(ctx, ctx->volume-VOLUME_STEP);
                 else if (ch == '+' || ch == '=')
                         set_volume(ctx, ctx->volume+VOLUME_STEP);
+                else if (ch == '/') {
+                        char *inp;
+
+                        if (!(inp = input_in_minibuffer("/ ", 1, get_commands(COMMANDS_CONTEXT_PLAYER))))
+                                break;
+
+                        perform_command(ctx, inp);
+
+                        free(inp);
+                }
         } break;
         case INPUT_TYPE_ALT: {
                 if (ch == 'f')
@@ -962,7 +1080,7 @@ player_input(player_context *ctx)
 }
 
 player_context *
-player_create(library *lib)
+player_alloc(library *lib)
 {
         player_context *ctx;
         ma_engine_config config = ma_engine_config_init();
@@ -1003,6 +1121,7 @@ player_destroy(player_context *ctx)
                 ma_sound_uninit(&ctx->audio.sound);
         ma_engine_uninit(&ctx->audio.engine);
         array_free(ctx->history);
+        array_free(ctx->shuffle);
         free(ctx);
 }
 

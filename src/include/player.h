@@ -5,9 +5,9 @@
 
 typedef struct player_context player_context;
 
-/* The library must outlive the player and its audio callback. */
-player_context *player_create(library *lib);
+player_context *player_alloc(library *lib);
 void player_destroy(player_context *ctx);
+void player_update(player_context *ctx);
 void draw_player(player_context *ctx);
 int player_input(player_context *ctx);
 void player_toggle_playback(player_context *ctx);
