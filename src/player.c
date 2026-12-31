@@ -552,7 +552,10 @@ draw_playlists(player_context *ctx)
 
                 gotoxy(v.x0, v.y0+row);
                 if (i >= playlists->len) {
-                        printf("%*s", (int)width, "");
+                        remaining = width;
+                        if (!playlists->len && row == 0)
+                                remaining = draw_text("Use /" COMMAND_NEW " to add a playlist.", width);
+                        printf("%*s", (int)remaining, "");
                         continue;
                 }
 
