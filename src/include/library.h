@@ -38,6 +38,7 @@ typedef struct {
 } library;
 
 void init_library(library *lib);
+int library_load_playlist(library *lib, const char *path);
 void library_destroy(library *lib);
 
 #endif // LIBRARY_H_INCLUDED

@@ -96,6 +96,8 @@ input_in_minibuffer(const char     *prompt,
                         if (ENTER(ch)) {
                                 if (!ac)
                                         goto done;
+                                if (completions_i >= completions_n)
+                                        break;
 
                                 // Make the result the selected auto complete.
                                 str_overwrite(&res, completions[completions_i]);
@@ -126,7 +128,7 @@ input_in_minibuffer(const char     *prompt,
                                 cx = res.len;
                                 completions_i = 0;
                         } else if (ch == CTRL_N) {
-                                if (completions_i < completions_n-1)
+                                if (completions_i+1 < completions_n)
                                         ++completions_i;
                         } else if (ch == CTRL_P) {
                                 if (completions_i > 0)
@@ -138,6 +140,7 @@ input_in_minibuffer(const char     *prompt,
                                 if (cx < res.len)
                                         ++cx;
                         } else if (ch == CTRL_G) {
+                                free_completions(&completions, &completions_n);
                                 str_clear(&res);
                                 goto done;
                         }

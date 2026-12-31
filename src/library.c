@@ -79,10 +79,8 @@ read_line(FILE *fp, char **line, size_t *cap)
         return 1;
 }
 
-static int
-parse_m3u8(playlist   *o_playlist,
-           const char *path,
-           library    *lib)
+int
+library_load_playlist(library *lib, const char *path)
 {
         playlist p = {0};
         size_t start = lib->tracks.len, info_cap = 0, file_cap = 0;
@@ -125,7 +123,7 @@ parse_m3u8(playlist   *o_playlist,
 
         p.name = str_from(get_basename(path));
         str_cut(&p.name, p.name.len - strlen(".m3u8"));
-        *o_playlist = p;
+        array_append(lib->playlists, p);
         ok = 1;
  done:
         if (!ok) {
@@ -142,7 +140,6 @@ parse_m3u8(playlist   *o_playlist,
 void
 init_library(library *lib)
 {
-        playlist p;
         struct stat st;
         char *dir = get_playlists_dir();
         const char *path, *ext;
@@ -162,9 +159,7 @@ init_library(library *lib)
                 ext = strrchr(path, '.');
                 if (ext && !strcasecmp(ext, ".m3u8") &&
                     stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
-                        if (parse_m3u8(&p, path, lib))
-                                array_append(lib->playlists, p);
-                        else
+                        if (!library_load_playlist(lib, path))
                                 fprintf(stderr, "Cannot load playlist: %s\n", path);
                 }
                 free(files.data[i]);

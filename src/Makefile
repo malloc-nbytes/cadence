@@ -11,8 +11,10 @@ INCLUDE := include
 TARGET := cadence
 
 # Find all .c files
+TINYFD := ../third_party/tinyfiledialogs
 SOURCES := $(shell find $(SRCDIR) -type f -name '*.c')
 OBJECTS := $(patsubst $(SRCDIR)/%.c, $(OBJDIR)/%.o, $(SOURCES))
+OBJECTS += $(OBJDIR)/tinyfiledialogs.o
 
 # Find all .org files in the parent directory
 
@@ -28,6 +30,11 @@ $(OBJDIR) $(BINDIR):
 	mkdir -p $@
 
 $(OBJDIR)/main.o $(OBJDIR)/player.o: $(INCLUDE)/logos.h
+$(OBJDIR)/editor.o: CFLAGS += -I$(TINYFD)
+$(OBJDIR)/editor.o: $(TINYFD)/tinyfiledialogs.h
+$(OBJDIR)/editor.o $(OBJDIR)/m3u8.o: $(INCLUDE)/m3u8.h
+$(OBJDIR)/tinyfiledialogs.o: $(TINYFD)/tinyfiledialogs.c $(TINYFD)/tinyfiledialogs.h | $(OBJDIR)
+	$(CC) $(filter-out -W%,$(CFLAGS)) -c $< -o $@
 
 # Compile .c to .o
 $(OBJDIR)/%.o: $(SRCDIR)/%.c | $(OBJDIR)

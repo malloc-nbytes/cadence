@@ -65,7 +65,7 @@ typedef enum {
 
 typedef struct {
         track *track;
-        playlist *pl;
+        size_t playlist_index;
         size_t index;
 } histent;
 
@@ -856,6 +856,9 @@ draw_info(const player_context *ctx)
 static void
 down(player_context *ctx)
 {
+        if (!ctx->lib->playlists.len ||
+            (ctx->pane == PANE_TRACKS && !ctx->current.playlist.actual->tracks.len))
+                return;
         if (ctx->pane == PANE_PLAYLISTS)
                 INCREMENT_PLAYLIST_INDEX(*ctx);
         else if (ctx->pane == PANE_TRACKS)
@@ -885,7 +888,7 @@ start_track(player_context *ctx, playlist *pl, size_t index)
         ctx->state |= STATE_TRACK_INFO_OPEN;
         array_append(ctx->history, ((histent) {
                 .track = trak,
-                .pl = pl,
+                .playlist_index = (size_t)(pl - ctx->lib->playlists.data),
                 .index = index,
         }));
 }
@@ -957,6 +960,7 @@ static void
 next_track(player_context *ctx)
 {
         histent last;
+        playlist *pl;
         size_t n;
 
         if (!ctx->audio.current)
@@ -964,13 +968,14 @@ next_track(player_context *ctx)
 
         // The user may be browsing a different playlist.
         last = ctx->history.data[ctx->history.len-1];
-        n = last.pl->tracks.len;
+        pl = &ctx->lib->playlists.data[last.playlist_index];
+        n = pl->tracks.len;
         if (!n)
                 return;
         if (ctx->mode == NEXT_TRACK_MODE_SHUFFLE)
-                start_track(ctx, last.pl, shuffle_next(&ctx->shuffle, last.index, n));
+                start_track(ctx, pl, shuffle_next(&ctx->shuffle, last.index, n));
         else
-                start_track(ctx, last.pl, (last.index+1) % n);
+                start_track(ctx, pl, (last.index+1) % n);
 }
 
 void
@@ -988,6 +993,8 @@ player_update(player_context *ctx)
 static void
 choose(player_context *ctx)
 {
+        if (!ctx->lib->playlists.len)
+                return;
         if (ctx->pane == PANE_PLAYLISTS) {
                 playlist *pl;
 
@@ -1013,8 +1020,6 @@ pane_right(player_context *ctx)
 {
         if (ctx->pane == PANE_PLAYLISTS)
                 choose(ctx);
-
-        ctx->pane = PANE_TRACKS;
 }
 
 static void
@@ -1026,8 +1031,14 @@ pane_left(player_context *ctx)
 static void
 new_playlist(player_context *ctx)
 {
-        (void)ctx;
-        (void)create_playlist(ctx->lib);
+        if (!create_playlist(ctx->lib))
+                return;
+
+        // Appending may have moved the playlist array.
+        ctx->current.playlist.actual = NULL;
+        ctx->current.playlist.i = ctx->lib->playlists.len-1;
+        ctx->pane = PANE_PLAYLISTS;
+        choose(ctx);
 }
 
 static void
