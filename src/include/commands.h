@@ -7,7 +7,8 @@
 #define COMMAND_PLAYLISTS "playlists"
 #define COMMAND_QUIT      "quit"
 #define COMMAND_NEW       "new"
-#define COMMAND_PLAYLIST "playlist"
+#define COMMAND_PLAYLIST  "playlist"
+#define COMMAND_EDIT      "edit"
 
 #define COMMANDS_CPL { \
         COMMAND_TRACKS, \
@@ -26,10 +27,11 @@
 #define COMMANDS_PLAYER_CPL { \
         COMMAND_QUIT, \
         COMMAND_NEW, \
+        COMMAND_EDIT, \
         NULL, \
 }
 
-#define COMMANDS_PLAYER_NEW_CPL { \
+#define COMMANDS_PLAYER_TARGET_CPL { \
         COMMAND_PLAYLIST, \
         NULL, \
 }
@@ -37,7 +39,7 @@
 typedef enum {
         COMMANDS_CONTEXT_MAIN_MENU = 0,
         COMMANDS_CONTEXT_PLAYER,
-        COMMANDS_CONTEXT_PLAYER_NEW,
+        COMMANDS_CONTEXT_PLAYER_TARGET,
 } commands_context;
 
 ccstr_ar *get_commands(commands_context ctx);

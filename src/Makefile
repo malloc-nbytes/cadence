@@ -30,6 +30,9 @@ $(OBJDIR) $(BINDIR):
 	mkdir -p $@
 
 $(OBJDIR)/main.o $(OBJDIR)/player.o: $(INCLUDE)/logos.h
+$(OBJDIR)/main.o $(OBJDIR)/player.o $(OBJDIR)/commands.o: $(INCLUDE)/commands.h
+$(OBJDIR)/editor.o $(OBJDIR)/library.o $(OBJDIR)/player.o $(OBJDIR)/main.o $(OBJDIR)/m3u8.o: $(INCLUDE)/library.h
+$(OBJDIR)/editor.o $(OBJDIR)/player.o: $(INCLUDE)/editor.h
 $(OBJDIR)/editor.o: CFLAGS += -I$(TINYFD)
 $(OBJDIR)/editor.o: $(TINYFD)/tinyfiledialogs.h
 $(OBJDIR)/editor.o $(OBJDIR)/m3u8.o: $(INCLUDE)/m3u8.h

@@ -27,6 +27,7 @@ library_destroy(library *lib)
 {
         for (size_t i = 0; i < lib->playlists.len; ++i) {
                 str_destroy(&lib->playlists.data[i].name);
+                str_destroy(&lib->playlists.data[i].path);
                 array_free(lib->playlists.data[i].tracks);
         }
         array_free(lib->playlists);
@@ -79,10 +80,9 @@ read_line(FILE *fp, char **line, size_t *cap)
         return 1;
 }
 
-int
-library_load_playlist(library *lib, const char *path)
+static int
+read_tracks(library *lib, const char *path, trackp_ar *tracks)
 {
-        playlist p = {0};
         size_t start = lib->tracks.len, info_cap = 0, file_cap = 0;
         char *info = NULL, *file = NULL, *end, *artist, *title;
         uintmax_t duration;
@@ -116,25 +116,57 @@ library_load_playlist(library *lib, const char *path)
                 t = add_track(lib, file, artist, title, duration);
                 if (!t)
                         goto done;
-                array_append(p.tracks, t);
+                array_append(*tracks, t);
         }
         if (status < 0)
                 goto done;
 
-        p.name = str_from(get_basename(path));
-        str_cut(&p.name, p.name.len - strlen(".m3u8"));
-        array_append(lib->playlists, p);
         ok = 1;
  done:
         if (!ok) {
                 /* A rejected file must not leave orphan tracks in the library. */
                 truncate_tracks(&lib->tracks, start);
-                array_free(p.tracks);
+                array_free(*tracks);
         }
         free(file);
         free(info);
         fclose(fp);
         return ok;
+}
+
+int
+library_load_playlist(library *lib, const char *path)
+{
+        playlist p = {0};
+
+        if (!read_tracks(lib, path, &p.tracks))
+                return 0;
+        p.name = str_from(get_basename(path));
+        p.path = str_from(path);
+        str_cut(&p.name, p.name.len - strlen(".m3u8"));
+        array_append(lib->playlists, p);
+        return 1;
+}
+
+int
+library_replace_tracks(library *lib, playlist *pl, const char *tmp)
+{
+        trackp_ar tracks = array_empty();
+        size_t start = lib->tracks.len;
+
+        if (!read_tracks(lib, tmp, &tracks))
+                return 0;
+        if (rename(tmp, pl->path.chars)) {
+                truncate_tracks(&lib->tracks, start);
+                array_free(tracks);
+                return 0;
+        }
+        // Individual tracks remain owned by the library, including playback history.
+        array_free(pl->tracks);
+        pl->tracks = tracks;
+        if (pl->i >= tracks.len)
+                pl->i = tracks.len ? tracks.len-1 : 0;
+        return 1;
 }
 
 void

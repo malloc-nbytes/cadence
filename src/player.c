@@ -67,6 +67,7 @@ typedef struct {
         track *track;
         size_t playlist_index;
         size_t index;
+        int removed;
 } histent;
 
 ARRAY_DEFINE(histent, histent_ar);
@@ -924,7 +925,7 @@ shuffle_next(index_ar *bag, size_t current, size_t n)
                 }
                 choices = bag->len;
                 // In later rounds allow it again, but not as the first pick.
-                if (!first)
+                if (!first && current < n)
                         array_append(*bag, current);
         } else {
                 choices = bag->len;
@@ -973,9 +974,9 @@ next_track(player_context *ctx)
         if (!n)
                 return;
         if (ctx->mode == NEXT_TRACK_MODE_SHUFFLE)
-                start_track(ctx, pl, shuffle_next(&ctx->shuffle, last.index, n));
+                start_track(ctx, pl, shuffle_next(&ctx->shuffle, last.removed ? SIZE_MAX : last.index, n));
         else
-                start_track(ctx, pl, (last.index+1) % n);
+                start_track(ctx, pl, (last.index + (last.removed ? 0u : 1u)) % n);
 }
 
 void
@@ -1042,21 +1043,62 @@ new_playlist(player_context *ctx)
 }
 
 static void
+edit_selected_playlist(player_context *ctx)
+{
+        size_t index = ctx->current.playlist.i;
+        playlist *pl;
+        size_t count, selected;
+        histent *entry;
+
+        if (index >= ctx->lib->playlists.len)
+                return;
+        if (ctx->pane == PANE_PLAYLISTS) {
+                choose(ctx);
+                draw_player(ctx);
+        }
+        pl = ctx->current.playlist.actual;
+        count = pl->tracks.len;
+        selected = pl->i;
+        edit_playlist(ctx->lib, pl);
+        if (count == pl->tracks.len)
+                return;
+        if (ctx->history.len && ctx->history.data[ctx->history.len-1].playlist_index == index)
+                array_free(ctx->shuffle);
+        if (count < pl->tracks.len)
+                return;
+
+        // A removed track can finish playing. Its successor moves into its slot.
+        for (size_t i = 0; i < ctx->history.len; ++i) {
+                entry = &ctx->history.data[i];
+                if (entry->playlist_index != index)
+                        continue;
+                if (entry->index == selected)
+                        entry->removed = 1;
+                else if (entry->index > selected)
+                        --entry->index;
+        }
+}
+
+static void
 perform_command(player_context *ctx,
                 const char     *inp)
 {
-        if (!strcmp(inp, "new")) {
-                char *snd;
+        char *target;
+        int edit = !strcmp(inp, COMMAND_EDIT);
 
-                if (!(snd = input_in_minibuffer("/new ", 1, get_commands(COMMANDS_CONTEXT_PLAYER_NEW))))
-                        return;
-
-                if (!strcmp(snd, "playlist")) {
+        if (!edit && strcmp(inp, COMMAND_NEW))
+                return;
+        target = input_in_minibuffer(edit ? "/edit " : "/new ", 1,
+                                     get_commands(COMMANDS_CONTEXT_PLAYER_TARGET));
+        if (!target)
+                return;
+        if (!strcmp(target, COMMAND_PLAYLIST)) {
+                if (!edit)
                         new_playlist(ctx);
-                }
-
-                free(snd);
+                else
+                        edit_selected_playlist(ctx);
         }
+        free(target);
 }
 
 int

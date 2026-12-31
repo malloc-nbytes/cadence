@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "editor.h"
 #include "input.h"
 #include "io.h"
@@ -5,6 +6,7 @@
 #include "paths.h"
 #include "tinyfiledialogs.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +67,96 @@ select_tracks(cstr_ar *files)
         return 1;
 }
 
+static int
+valid_name(const char *name)
+{
+        return name[strspn(name, " \t")] && !strpbrk(name, "/\r\n") &&
+               strcmp(name, ".") && strcmp(name, "..") && strcasecmp(name, ".m3u8");
+}
+
+static void
+rename_playlist(playlist *pl)
+{
+        char *name, *ext;
+        str path;
+
+        name = input_in_minibuffer("New playlist name: ", 0, NULL);
+        if (!name)
+                return;
+        ext = strrchr(name, '.');
+        if (ext && !strcasecmp(ext, ".m3u8"))
+                *ext = '\0';
+        if (!valid_name(name)) {
+                tinyfd_messageBox("Rename playlist", "Invalid playlist name.", "ok", "error", 1);
+        } else if (strcmp(name, pl->name.chars)) {
+                path = str_from_fmt("%.*s%s.m3u8", (int)(get_basename(pl->path.chars) - pl->path.chars),
+                                    pl->path.chars, name);
+                if (renameat2(AT_FDCWD, pl->path.chars, AT_FDCWD, path.chars, RENAME_NOREPLACE)) {
+                        tinyfd_messageBox("Rename playlist", "Cannot rename playlist. Check the name and permissions.", "ok", "error", 1);
+                        str_destroy(&path);
+                } else {
+                        str_destroy(&pl->path);
+                        pl->path = path;
+                        str_overwrite(&pl->name, name);
+                }
+        }
+        free(name);
+}
+
+static int
+confirm_removal(const playlist *pl)
+{
+        const char *choices[] = {"no", "yes"};
+        ccstr_ar options = { .data = choices, .len = 2 };
+        char *answer;
+        str prompt;
+        int confirmed;
+
+        if (!pl->tracks.len) {
+                tinyfd_messageBox("Edit playlist", "This playlist is empty.", "ok", "info", 1);
+                return 0;
+        }
+        prompt = str_from_fmt("Remove track %zu from playlist? ", pl->i+1);
+        answer = input_in_minibuffer(prompt.chars, 1, &options);
+        confirmed = answer && !strcmp(answer, "yes");
+        free(answer);
+        str_destroy(&prompt);
+        return confirmed;
+}
+
+static void
+free_files(cstr_ar *files)
+{
+        for (size_t i = 0; i < files->len; ++i)
+                free(files->data[i]);
+        array_free(*files);
+}
+
+void
+edit_playlist(library *lib, playlist *pl)
+{
+        const char *choices[] = {"rename", "add", "remove"};
+        ccstr_ar options = { .data = choices, .len = 3 };
+        cstr_ar files = array_empty();
+        char *action;
+        int ok = 1;
+
+        action = input_in_minibuffer("/edit playlist ", 1, &options);
+        if (!action)
+                return;
+        if (!strcmp(action, "rename"))
+                rename_playlist(pl);
+        else if (!strcmp(action, "add") && select_tracks(&files))
+                ok = edit_m3u8(lib, pl, &files, SIZE_MAX);
+        else if (!strcmp(action, "remove") && confirm_removal(pl))
+                ok = edit_m3u8(lib, pl, NULL, pl->i);
+        if (!ok)
+                tinyfd_messageBox("Edit playlist", "Could not save changes. The playlist was not modified.",
+                                  "ok", "error", 1);
+        free_files(&files);
+        free(action);
+}
+
 int
 create_playlist(library *lib)
 {
@@ -81,8 +173,7 @@ create_playlist(library *lib)
                 return 0;
         ext = strrchr(name, '.');
 
-        if (!name[strspn(name, " \t")] || strpbrk(name, "/\r\n") ||
-            !strcmp(name, ".") || !strcmp(name, "..") || !strcasecmp(name, ".m3u8")) {
+        if (!valid_name(name)) {
                 error = "Enter a valid playlist name without slashes.";
                 goto done;
         }
@@ -117,9 +208,7 @@ create_playlist(library *lib)
  done:
         if (error)
                 tinyfd_messageBox("New playlist", error, "ok", "error", 1);
-        for (size_t i = 0; i < files.len; ++i)
-                free(files.data[i]);
-        array_free(files);
+        free_files(&files);
         free(answer);
         free(dir);
         free(name);

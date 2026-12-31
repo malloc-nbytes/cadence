@@ -25,6 +25,7 @@ ARRAY_DEFINE(track *, trackp_ar);
 
 typedef struct {
         str name;
+        str path;
         trackp_ar tracks; // borrowed
         size_t i; // currently selected from player
 } playlist;
@@ -39,6 +40,7 @@ typedef struct {
 
 void init_library(library *lib);
 int library_load_playlist(library *lib, const char *path);
+int library_replace_tracks(library *lib, playlist *pl, const char *tmp);
 void library_destroy(library *lib);
 
 #endif // LIBRARY_H_INCLUDED
