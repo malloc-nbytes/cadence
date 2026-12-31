@@ -1,116 +1,118 @@
 # cadence
 
-A small TUI music player.
+```text
+\           .          \         /|\         /          .           /
+ `-.   \   /|    /     _\ /   \ / | \ /   \ /_     \    |\   /   .-'
+   _\___X / |\  /  \__/  X     X__|__X     X  \__/  \  /| \ X___/_
+.-' /XXX/  /X\     \XXXXx.  \XXXXXXX/  X\    X   /XXXx.  \XXXXXXX/ `-.
+   /X/`X  /X^X\     XX `XX\  XX  `X    XX\   X  /X/ `X   XX  `X
+--<XX    /X/ \X\   -XX--<XX -XX-X<    -XX-X\ X <XX     --XX-X<
+   \X\,X XXXXXXx    XX ,XX/  XX  ,X    XX  \XX  \X\ ,X   XX  ,X
+`-._\XXX/XX   XX\  /XXXXx'  /XXXXXXX\  X    \X   \XXX/  /XXXXXXX\_.-'
+    /`-X/ |   |  \/ /  \   /   X  |  \  \   | \  /X-'       /  \
+  -'  / `-+---'--/X/----`-.__ /|\ | __.-'----\X\--`---+---'    `-
+     /    |     /             `X-X-X'          \      |     \
+                               \ | /
+                                \|/
+                                 V
+```
 
-    MIT License
+A small terminal music player written in C. Play local audio files, build playlists, and watch the ASCII visualizer react to your music.
 
-    Copyright (c) 2026 malloc-nbytes
+[Quick start](#quick-start) · [Playlists](#playlists) · [Keybindings](#keybindings) · [Credits](#third-party-credits) · [License](LICENSE)
 
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
+## Quick start
 
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
+You'll need Python 3, GNU Make, and a C compiler such as GCC or Clang. The audio and file dialog libraries are included in [`third_party/`](third_party/).
 
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE.
+From the repository root:
 
-## Dependencies
+```sh
+cd src
+python3 premake.py
+make
+./bin/cadence
+```
 
-1. `python3` for prebuilding
-2. A standard C compiler.
+To install the player, run `make install` from `src/`.
 
-## Building
+### Play your first track
 
-1. Run the `premake.py` script to build the `config.mk` file.
+1. Press <kbd>p</kbd> to open the player.
+2. Press <kbd>/</kbd>, type `new`, and press <kbd>Enter</kbd>. Choose `playlist` and give it a name.
+3. Answer `yes` to **Add tracks?** and choose `folder` or `files`. Select a folder or individual audio files in the file picker.
+4. Highlight a track and press <kbd>Enter</kbd> to play it.
 
-        cd src
-        python3 premake.py
+You can browse other playlists while the music plays. Press <kbd>z</kbd> to jump back to the current track without restarting it.
 
-2. Use the `Makefile`
+## Playlists
 
-        make
+cadence saves playlists as `.m3u8` files in `~/.local/share/cadence/playlists/`.
 
-3. To install, run
+Press <kbd>/</kbd> in the player to open the command prompt. Press <kbd>Enter</kbd> after each choice below, or <kbd>Ctrl</kbd>+<kbd>g</kbd> to cancel the prompt.
 
-        make install
+| Command sequence | Action |
+| :--- | :--- |
+| `new` → `playlist` | Create a playlist. Choose `no` when asked about tracks to start with an empty list. |
+| `edit` → `playlist` → `rename` | Rename the selected playlist and its file. |
+| `edit` → `playlist` → `add` | Append individual files or a folder of tracks. |
+| `edit` → `playlist` → `remove` | Remove the highlighted track from the playlist. |
+| `remove` → `playlist` | Delete the selected playlist file after you type `yes`. |
 
+Removing a track or deleting a playlist **never deletes the audio files**.
 
-## Keybinds
+## Keybindings
 
-### Main Menu
+### Main menu
 
-| Bind  | Description  |
-|:-----:|:------------:|
-|   q   |     Quit     |
-|   /   |   Command    |
-|   p   |  Playlists   |
-| space | Play / Pause |
+| Key | Action |
+| :--- | :--- |
+| `p` | Open playlists |
+| `/` | Open the command prompt |
+| `Space` | Pause or resume playback |
+| `q` | Quit cadence |
 
-### Player
+### Player navigation
 
-#### Agnostic
+| Action | Arrow keys | Vim | Emacs |
+| :--- | :---: | :---: | :---: |
+| Move up | `↑` | `k` | `Ctrl+p` |
+| Move down | `↓` | `j` | `Ctrl+n` |
+| Focus playlists | `←` | `h` | `Ctrl+b` |
+| Open the selected playlist | `→` | `l` | `Ctrl+f` |
 
-|    Bind     |         Description          |
-|:-----------:|:----------------------------:|
-|      q      |             Quit             |
-|      /      |           Command            |
-|    space    |          Play/Pause          |
-|    Enter    |  Open Playlist / Play Track  |
-|    Left     |          Pane Left           |
-|    Right    |          Pane Right          |
-|     Up      |         Selection Up         |
-|    Down     |        Selection Down        |
-| Shift Left  |        Seek Backwards        |
-| Shift Right |        Seek Forwards         |
-|  Shift Up   |          Next Track          |
-| Shift Down  |        Previous Track        |
-|     \-      |         Volume Down          |
-|   + or =    |          Volume Up           |
-|   , or <    |        Previous Track        |
-|   . or >    |          Next Track          |
-|      a      |    Change Next Track Mode    |
-|      g      |  Jump to Top of Track List   |
-|      G      | Jump to Bottom of Track List |
-|      z      |  Jump to Currently Playing   |
+| Key | Action |
+| :--- | :--- |
+| `Enter` or `Ctrl+j` | Open the selected playlist or play the highlighted track |
+| `g` / `G` | Jump to the first / last track |
+| `z` | Focus the currently playing playlist and track |
+| `/` | Open the command prompt |
+| `q` | Return to the main menu without stopping playback |
 
-#### Emacs
+### Playback
 
-| Bind |        Description         |
-|:----:|:--------------------------:|
-| C-n  |       Selection Down       |
-| C-p  |        Selection Up        |
-| C-f  |         Pane Right         |
-| C-b  |         Pane Left          |
-| M-f  |       Seek Forwards        |
-| M-b  |       Seek Backwards       |
-| C-j  | Open Playlist / Play Track |
+| Key | Action |
+| :--- | :--- |
+| `Space` | Pause or resume |
+| `,` / `<` / `Shift+↓` | Restart the track, or go back in history if you're in the first 3 seconds |
+| `.` / `>` / `Shift+↑` | Skip to the next track, even in loop mode |
+| `Shift+←` or `Alt+b` | Seek back 5 seconds |
+| `Shift+→` or `Alt+f` | Seek forward 5 seconds |
+| `-` | Lower the volume |
+| `+` or `=` | Raise the volume |
+| `a` | Cycle through playback modes |
 
-#### Vim
-
-| Bind |  Description   |
-|:----:|:--------------:|
-|  h   |   Pane Left    |
-|  l   |   Pane Right   |
-|  k   |  Selection Up  |
-|  j   | Selection Down |
+The info pane shows the current mode. **In order** wraps from the last track to the first. **Shuffle** plays each entry once per round. **Loop** repeats the current track.
 
 ## Third-party credits
 
-Thank you to David Reid and Guillaume Vareille for the libraries that make cadence possible.
+Thanks to David Reid and Guillaume Vareille for the libraries behind cadence.
 
-| Library                                                     | Author             | Used for                    | License                                                                                                                       |
-|:------------------------------------------------------------|:-------------------|:----------------------------|:------------------------------------------------------------------------------------------------------------------------------|
-| [miniaudio](https://miniaud.io)                             | David Reid         | Audio decoding and playback | [Public domain (The Unlicense)](https://unlicense.org/) or [MIT No Attribution (MIT-0)](https://spdx.org/licenses/MIT-0.html) |
-| [tinyfiledialogs](https://tinyfiledialogs.sourceforge.net/) | Guillaume Vareille | File and folder selection   | [zlib](https://www.zlib.net/zlib_license.html)                                                                 |
+| Library | Author | Used for | License |
+| :--- | :--- | :--- | :--- |
+| [miniaudio](https://miniaud.io) | David Reid | Audio decoding and playback | [Public domain (The Unlicense)](https://unlicense.org/) or [MIT No Attribution (MIT-0)](https://spdx.org/licenses/MIT-0.html) |
+| [tinyfiledialogs](https://tinyfiledialogs.sourceforge.net/) | Guillaume Vareille | File and folder selection | [zlib](https://www.zlib.net/zlib_license.html) |
 
-The libraries in [`third_party/`](third_party/) retain their own licenses, separate from cadence’s MIT license.
+## License
+
+Copyright (c) 2026 malloc-nbytes. cadence is released under the [MIT License](LICENSE). The bundled libraries retain their own licenses listed above.
