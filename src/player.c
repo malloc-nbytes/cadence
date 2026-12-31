@@ -1025,6 +1025,23 @@ choose(player_context *ctx)
 }
 
 static void
+jump_to_playing(player_context *ctx)
+{
+        const histent *last;
+
+        if (!ctx->audio.current || !ctx->history.len)
+                return;
+        last = &ctx->history.data[ctx->history.len-1];
+        if (last->playlist_index >= ctx->lib->playlists.len || last->removed)
+                return;
+
+        ctx->current.playlist.i = last->playlist_index;
+        ctx->pane = PANE_PLAYLISTS;
+        choose(ctx);
+        ctx->current.playlist.actual->i = last->index;
+}
+
+static void
 pane_right(player_context *ctx)
 {
         if (ctx->pane == PANE_PLAYLISTS)
@@ -1159,6 +1176,14 @@ player_input(player_context *ctx)
                         player_toggle_playback(ctx);
                 else if (ch == 'a')
                         cycle_mode(ctx);
+                else if (ch == 'z')
+                        jump_to_playing(ctx);
+                else if ((ch == 'g' || ch == 'G') && ctx->pane == PANE_TRACKS) {
+                        playlist *pl = ctx->current.playlist.actual;
+
+                        if (pl && pl->tracks.len)
+                                pl->i = ch == 'g' ? 0 : pl->tracks.len-1;
+                }
                 else if (ch == ',' || ch == '<')
                         previous_track(ctx);
                 else if (ch == '.' || ch == '>')
