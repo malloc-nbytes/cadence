@@ -139,6 +139,16 @@ input_in_minibuffer(const char     *prompt,
                         } else if (ch == CTRL_F) {
                                 if (cx < res.len)
                                         ++cx;
+                        } else if (ch == CTRL_D) {
+                                if (res.len > 0) {
+                                        str_rm(&res, cx);
+                                        if (cx >= res.len)
+                                                cx = res.len;
+                                }
+                        } else if (ch == CTRL_A) {
+                                cx = 0;
+                        } else if (ch == CTRL_E) {
+                                cx = res.len;
                         } else if (ch == CTRL_G) {
                                 free_completions(&completions, &completions_n);
                                 str_clear(&res);
