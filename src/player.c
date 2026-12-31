@@ -65,7 +65,7 @@ typedef enum {
 
 typedef struct {
         track *track;
-        size_t playlist_index;
+        size_t playlist_index; // SIZE_MAX if the playlist was deleted
         size_t index;
         int removed;
 } histent;
@@ -461,7 +461,10 @@ draw_tracks(player_context *ctx)
         if (!(ctx->state & STATE_TRACKS_OPEN))
                 return;
 
-        assert(ctx->current.playlist.actual);
+        if (!ctx->current.playlist.actual) {
+                clear_pane(ctx, PANE_TRACKS);
+                return;
+        }
 
         v = pane_dims(ctx, PANE_TRACKS);
         pl = ctx->current.playlist.actual;
@@ -969,6 +972,8 @@ next_track(player_context *ctx)
 
         // The user may be browsing a different playlist.
         last = ctx->history.data[ctx->history.len-1];
+        if (last.playlist_index == SIZE_MAX)
+                return;
         pl = &ctx->lib->playlists.data[last.playlist_index];
         n = pl->tracks.len;
         if (!n)
@@ -1080,23 +1085,60 @@ edit_selected_playlist(player_context *ctx)
 }
 
 static void
+remove_selected_playlist(player_context *ctx)
+{
+        size_t index = ctx->current.playlist.i;
+        size_t count;
+        histent *entry;
+
+        if (!remove_playlist(ctx->lib, index))
+                return;
+
+        // Keep played tracks in history without linking them to a different playlist.
+        for (size_t i = 0; i < ctx->history.len; ++i) {
+                entry = &ctx->history.data[i];
+                if (entry->playlist_index == index)
+                        entry->playlist_index = SIZE_MAX;
+                else if (entry->playlist_index != SIZE_MAX && entry->playlist_index > index)
+                        --entry->playlist_index;
+        }
+        if (ctx->history.len && ctx->history.data[ctx->history.len-1].playlist_index == SIZE_MAX)
+                array_free(ctx->shuffle);
+
+        count = ctx->lib->playlists.len;
+        if (index == count && index)
+                --index;
+        ctx->current.playlist.i = index;
+        ctx->current.playlist.actual = count ? &ctx->lib->playlists.data[index] : NULL;
+        ctx->scroll.tracks = 0;
+        ctx->pane = PANE_PLAYLISTS;
+}
+
+static void
 perform_command(player_context *ctx,
                 const char     *inp)
 {
         char *target;
-        int edit = !strcmp(inp, COMMAND_EDIT);
+        const char *prompt;
 
-        if (!edit && strcmp(inp, COMMAND_NEW))
+        if (!strcmp(inp, COMMAND_NEW))
+                prompt = "/new ";
+        else if (!strcmp(inp, COMMAND_EDIT))
+                prompt = "/edit ";
+        else if (!strcmp(inp, COMMAND_REMOVE))
+                prompt = "/remove ";
+        else
                 return;
-        target = input_in_minibuffer(edit ? "/edit " : "/new ", 1,
-                                     get_commands(COMMANDS_CONTEXT_PLAYER_TARGET));
+        target = input_in_minibuffer(prompt, 1, get_commands(COMMANDS_CONTEXT_PLAYER_TARGET));
         if (!target)
                 return;
         if (!strcmp(target, COMMAND_PLAYLIST)) {
-                if (!edit)
+                if (!strcmp(inp, COMMAND_NEW))
                         new_playlist(ctx);
-                else
+                else if (!strcmp(inp, COMMAND_EDIT))
                         edit_selected_playlist(ctx);
+                else
+                        remove_selected_playlist(ctx);
         }
         free(target);
 }

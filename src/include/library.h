@@ -40,6 +40,7 @@ typedef struct {
 
 void init_library(library *lib);
 int library_load_playlist(library *lib, const char *path);
+int library_remove_playlist(library *lib, size_t index);
 int library_replace_tracks(library *lib, playlist *pl, const char *tmp);
 void library_destroy(library *lib);
 

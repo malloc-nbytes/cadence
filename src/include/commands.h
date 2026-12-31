@@ -9,6 +9,7 @@
 #define COMMAND_NEW       "new"
 #define COMMAND_PLAYLIST  "playlist"
 #define COMMAND_EDIT      "edit"
+#define COMMAND_REMOVE    "remove"
 
 #define COMMANDS_CPL { \
         COMMAND_TRACKS, \
@@ -28,6 +29,7 @@
         COMMAND_QUIT, \
         COMMAND_NEW, \
         COMMAND_EDIT, \
+        COMMAND_REMOVE, \
         NULL, \
 }
 

@@ -103,6 +103,33 @@ rename_playlist(playlist *pl)
         free(name);
 }
 
+int
+remove_playlist(library *lib, size_t index)
+{
+        str prompt;
+        char *answer;
+        int confirmed;
+
+        if (index >= lib->playlists.len)
+                return 0;
+        prompt = str_from_fmt("Delete playlist \"%s\"? Type yes: ", lib->playlists.data[index].name.chars);
+        for (size_t i = 0; i < prompt.len; ++i) {
+                if ((unsigned char)prompt.chars[i] < ' ' || prompt.chars[i] == 127)
+                        prompt.chars[i] = '?';
+        }
+        answer = input_in_minibuffer(prompt.chars, 0, NULL);
+        confirmed = answer && !strcmp(answer, "yes");
+        free(answer);
+        str_destroy(&prompt);
+        if (!confirmed)
+                return 0;
+        if (!library_remove_playlist(lib, index)) {
+                tinyfd_messageBox("Remove playlist", "Could not delete the playlist file.", "ok", "error", 1);
+                return 0;
+        }
+        return 1;
+}
+
 static int
 confirm_removal(const playlist *pl)
 {

@@ -5,5 +5,6 @@
 
 int create_playlist(library *lib);
 void edit_playlist(library *lib, playlist *pl);
+int remove_playlist(library *lib, size_t index);
 
 #endif // EDITOR_H_INCLUDED

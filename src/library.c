@@ -9,6 +9,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static void
 truncate_tracks(trackp_ar *tracks, size_t len)
@@ -22,14 +23,30 @@ truncate_tracks(trackp_ar *tracks, size_t len)
         }
 }
 
+static void
+playlist_destroy(playlist *pl)
+{
+        str_destroy(&pl->name);
+        str_destroy(&pl->path);
+        array_free(pl->tracks);
+}
+
+int
+library_remove_playlist(library *lib, size_t index)
+{
+        if (index >= lib->playlists.len || unlink(lib->playlists.data[index].path.chars))
+                return 0;
+
+        playlist_destroy(&lib->playlists.data[index]);
+        array_rm_at(lib->playlists, index);
+        return 1;
+}
+
 void
 library_destroy(library *lib)
 {
-        for (size_t i = 0; i < lib->playlists.len; ++i) {
-                str_destroy(&lib->playlists.data[i].name);
-                str_destroy(&lib->playlists.data[i].path);
-                array_free(lib->playlists.data[i].tracks);
-        }
+        for (size_t i = 0; i < lib->playlists.len; ++i)
+                playlist_destroy(&lib->playlists.data[i]);
         array_free(lib->playlists);
         truncate_tracks(&lib->tracks, 0);
         array_free(lib->tracks);
