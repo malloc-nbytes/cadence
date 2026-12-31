@@ -1185,6 +1185,26 @@ player_input(player_context *ctx)
                         free(inp);
                 }
         } break;
+        case INPUT_TYPE_ARROW: {
+                if (ch == UP_ARROW)
+                        up(ctx);
+                else if (ch == DOWN_ARROW)
+                        down(ctx);
+                else if (ch == RIGHT_ARROW)
+                        pane_right(ctx);
+                else if (ch == LEFT_ARROW)
+                        pane_left(ctx);
+        } break;
+        case INPUT_TYPE_SHIFT_ARROW: {
+                if (ch == UP_ARROW)
+                        next_track(ctx);
+                else if (ch == DOWN_ARROW)
+                        previous_track(ctx);
+                else if (ch == RIGHT_ARROW)
+                        seek_relative(&ctx->audio, 5.f);
+                else if (ch == LEFT_ARROW)
+                        seek_relative(&ctx->audio, -5.f);
+        } break;
         case INPUT_TYPE_ALT: {
                 if (ch == 'f')
                         seek_relative(&ctx->audio, 5.f);
