@@ -17,7 +17,7 @@
                                  V
 ```
 
-A small terminal music player written in C. Play local audio files, build playlists, and watch the ASCII visualizer react to your music.
+A small terminal music player. Play local audio files and build playlists.
 
 [Quick start](#quick-start) · [Playlists](#playlists) · [Keybindings](#keybindings) · [Credits](#third-party-credits) · [License](LICENSE)
 
