@@ -892,7 +892,10 @@ start_track(player_context *ctx, playlist *pl, size_t index)
         if (!play_track(ctx, trak))
                 return;
 
-        ctx->state |= STATE_TRACK_INFO_OPEN;
+        if (!(ctx->state & STATE_TRACK_INFO_OPEN)) {
+                clear_terminal();
+                ctx->state |= STATE_TRACK_INFO_OPEN;
+        }
         array_append(ctx->history, ((histent) {
                 .track = trak,
                 .playlist_index = (size_t)(pl - ctx->lib->playlists.data),
